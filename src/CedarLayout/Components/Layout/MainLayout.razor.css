@@ -1,0 +1,27 @@
+/*
+   模板自带的侧栏/顶栏样式已全部迁移到全局 wwwroot/css/cd-layout.css：
+   布局类需要同时命中 MainLayout 与其子组件 NavMenu，走全局样式可避免
+   CSS 隔离带来的属性哈希与层层 ::deep 写法。
+   这里仅保留错误提示条样式，它绑定在 MainLayout 内的固定元素上。
+*/
+
+#blazor-error-ui {
+    color-scheme: light only;
+    background: lightyellow;
+    bottom: 0;
+    box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
+    box-sizing: border-box;
+    display: none;
+    left: 0;
+    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+    position: fixed;
+    width: 100%;
+    z-index: 1000;
+}
+
+    #blazor-error-ui .dismiss {
+        cursor: pointer;
+        position: absolute;
+        right: 0.75rem;
+        top: 0.5rem;
+    }

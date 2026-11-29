@@ -1,0 +1,28 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="/" />
+    <ResourcePreloader />
+    <link rel="stylesheet" href="@Assets["lib/bootstrap/dist/css/bootstrap.min.css"]" />
+    @* Bootstrap Icons 字体图标，菜单与侧栏图标统一使用 bi bi-* 类名 *@
+    <link rel="stylesheet" href="@Assets["lib/bootstrap-icons/font/bootstrap-icons.min.css"]" />
+    <link rel="stylesheet" href="@Assets["app.css"]" />
+    @* 布局框架全局样式，需放在组件隔离样式之前，便于隔离样式覆盖布局默认值 *@
+    <link rel="stylesheet" href="@Assets["css/cd-layout.css"]" />
+    <link rel="stylesheet" href="@Assets["CedarLayout.styles.css"]" />
+    <ImportMap />
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <HeadOutlet />
+</head>
+
+<body>
+    @* 根组件启用交互式服务端渲染；关闭预渲染避免数据类页面（如 Weather）在预渲染与交互式渲染中各加载一次数据 *@
+    <Routes @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    <ReconnectModal />
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
+</body>
+
+</html>

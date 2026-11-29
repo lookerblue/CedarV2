@@ -1,0 +1,408 @@
+/* ============================================================================
+   Cedar 布局框架全局样式
+   ----------------------------------------------------------------------------
+   命名规范：所有自定义类以 cd 开头。
+   为何放在全局而非组件的 .razor.css：布局类需同时命中 MainLayout 与其子组件
+   NavMenu，而 CSS 隔离会给每个组件加不同的属性哈希，跨组件共享必须层层 ::deep，
+   维护成本高；点击外部监听脚本也依赖稳定的类名选择器，故统一放在全局文件。
+   ============================================================================ */
+
+/* ---------- 字号体系 ----------
+   全站基准为 app.css 中 html,body 的 14px。各层级字号统一在此声明：
+   rem 值 = 原 15px 基准下的像素 ÷ 14，保证改基准后各处观感不变。
+   调字号只改这里，不必再翻下面每条规则。 */
+:root {
+    --cd-font-size-logo: 1.05rem;          /* 15px → 14.7px */
+    --cd-font-size-logo-mark: 1.4rem;      /* 19.5px → 19.6px */
+    --cd-font-size-nav: 1rem;              /* 13.875px → 14px */
+    --cd-font-size-nav-icon: 1.125rem;     /* 15.75px → 15.75px */
+    --cd-font-size-nav-caret: 0.75rem;     /* 10.5px → 10.5px */
+    --cd-font-size-nav-badge: 0.75rem;     /* 10.5px → 10.5px */
+    --cd-font-size-nav-sub: 0.9rem;        /* 12.75px → 12.6px */
+    --cd-font-size-sidebar-footer: 0.85rem;/* 12px → 11.9px */
+    --cd-font-size-table: 1rem;            /* 13.875px → 14px，供内容区表格使用 */
+}
+
+/* ---------- 页面骨架：左右分栏 ---------- */
+.cd-page {
+    display: flex;
+    flex-direction: row;
+    /* 先写 vh 作为回退，再用 dvh 兼容移动端浏览器地址栏收放导致的视口变化 */
+    height: 100vh;
+    height: 100dvh;
+    /* 外层禁止滚动，滚动条只出现在两侧的中部容器内，避免出现双滚动条 */
+    overflow: hidden;
+}
+
+/* ---------- 左侧栏：上中下三段 ---------- */
+.cd-sidebar {
+    /* 用 flex-basis 而非 width 控制宽度，过渡才能在 flex 容器中平滑生效 */
+    flex: 0 0 200px;
+    width: 200px;
+    max-width: 200px;
+    height: 100vh;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    /* 背景色与文字色由 Bootstrap 的 .text-bg-light 提供，这里只补分割线 */
+    border-right: 1px solid var(--bs-border-color, #dee2e6);
+    transition: flex-basis 0.2s ease, width 0.2s ease, max-width 0.2s ease;
+}
+
+/* 收缩态：只保留图标条 */
+.cd-sidebar.cd-sidebar--collapsed {
+    flex-basis: 60px;
+    width: 60px;
+    max-width: 60px;
+}
+
+.cd-sidebar__header {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 56px;
+    padding: 0 0.5rem 0 0.75rem;
+    border-bottom: 1px solid var(--bs-border-color, #dee2e6);
+    overflow: hidden;
+}
+
+.cd-sidebar__nav {
+    /* 中部撑满剩余高度并独立滚动；内容超出时出现垂直滚动条 */
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.cd-sidebar__footer {
+    flex: 0 0 auto;
+    padding: 0.5rem 0.75rem;
+    border-top: 1px solid var(--bs-border-color, #dee2e6);
+    font-size: var(--cd-font-size-sidebar-footer);
+    white-space: nowrap;
+    overflow: hidden;
+}
+
+/* ---------- Logo 与收缩按钮 ---------- */
+.cd-logo {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+    font-size: var(--cd-font-size-logo);
+    font-weight: 700;
+    white-space: nowrap;
+    /* Logo 本身是链接，去掉 Bootstrap 给 a 元素的默认下划线 */
+    text-decoration: none;
+}
+
+.cd-logo:hover,
+.cd-logo:focus {
+    /* 悬停与聚焦时同样不画下划线，否则侧栏顶部会闪出一条横线 */
+    text-decoration: none;
+}
+
+.cd-logo__mark {
+    flex: 0 0 auto;
+    /* 图标由字体渲染，用字号而非宽高控制尺寸 */
+    font-size: var(--cd-font-size-logo-mark);
+    line-height: 1;
+}
+
+.cd-logo__text {
+    /* 只把文字固定为纯黑，图标颜色仍继承侧栏文字色 */
+    color: #000;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.cd-collapse-btn {
+    flex: 0 0 auto;
+    /* 靠右对齐，收缩态下与窄条居中的图标同列 */
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0.375rem;
+    background: transparent;
+    color: rgba(0, 0, 0, 0.5);
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+}
+
+    .cd-collapse-btn:hover {
+        background: var(--bs-secondary-bg, #e9ecef);
+        color: rgba(0, 0, 0);
+    }
+
+.cd-collapse-btn__icon {
+    /* 与 Logo 文字同尺寸，收缩态下两者视觉等重 */
+    font-size: var(--cd-font-size-logo);
+    line-height: 1;
+    transition: transform 0.2s ease;
+}
+
+/* 收缩态下箭头翻转，提示「再点一次可展开」 */
+.cd-sidebar--collapsed .cd-collapse-btn {
+    margin: 0 auto;
+}
+
+.cd-sidebar--collapsed .cd-collapse-btn__icon {
+    transform: rotate(180deg);
+}
+
+/* ---------- 右侧主区：上中下三段 ---------- */
+.cd-main {
+    flex: 1 1 auto;
+    /* min-width: 0 覆盖 flex 项目的默认最小宽度，否则超宽内容会把右栏撑破 */
+    min-width: 0;
+    height: 100vh;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.cd-main__header {
+    flex: 0 0 auto;
+    /* 层级高于中部内容，避免内容滚动时从头部下方透出 */
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    padding: 0 1rem;
+    background: var(--bs-body-bg, #fff);
+    border-bottom: 1px solid var(--bs-border-color, #dee2e6);
+}
+
+.cd-main__body {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 1rem 2rem;
+}
+
+.cd-main__footer {
+    /* 固定高度 60px，不参与剩余空间分配 */
+    flex: 0 0 60px;
+    height: 60px;
+    display: flex;
+    align-items: center;
+    padding: 0 1rem;
+    background: var(--bs-body-bg, #fff);
+    border-top: 1px solid var(--bs-border-color, #dee2e6);
+}
+
+/* ---------- 主菜单容器 ---------- */
+.cd-nav {
+    display: flex;
+    flex-direction: column;
+    padding: 0.5rem 0;
+}
+
+.cd-nav-item {
+    position: relative;
+}
+
+/* 一级菜单链接与「含子菜单的按钮」共用同一套视觉，保证 hover 时高度一致 */
+.cd-nav-link {
+    display: flex;
+    align-items: center;
+    gap: 0.875rem;
+    width: 100%;
+    padding: 0.65rem 0.75rem;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: var(--cd-font-size-nav);
+    line-height: 1.4;
+    text-align: left;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+/* 未激活态的 hover：仅普通底色，不涉及任何展开行为 */
+.cd-nav-link:hover {
+    background: var(--bs-secondary-bg, #e9ecef);
+    color: inherit;
+}
+
+/* 激活态的 hover：使用 active 底色，与未激活态的普通 hover 形成可感知的差异 */
+.cd-nav--activated .cd-nav-item:hover > .cd-nav-link {
+    background: var(--bs-primary-bg-subtle, #cfe2ff);
+    color: var(--bs-primary-text-emphasis, #052c65);
+}
+
+.cd-nav-link__icon {
+    flex: 0 0 auto;
+    /* 保留固定宽度而不是使用 height，保证收缩态下图标列纵向对齐 */
+    width: 1.1rem;
+    font-size: var(--cd-font-size-nav-icon);
+    line-height: 1;
+    text-align: center;
+}
+
+.cd-nav-link__text {
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.cd-nav-link__caret {
+    flex: 0 0 auto;
+    font-size: var(--cd-font-size-nav-caret);
+    line-height: 1;
+    opacity: 0.55;
+    /* 不再做旋转变形，过渡只保留透明度，避免为已废弃的 transform 留无效声明 */
+    transition: opacity 0.15s ease;
+}
+
+/* 悬停含子项一级项时指示图标加粗：与激活态无关，作为「此项可展开」的即时提示 */
+.cd-nav-item:hover > .cd-nav-link .cd-nav-link__caret {
+    font-weight: 700;
+    /* Bootstrap Icons 只有 400 单一字重，font-weight 会触发浏览器合成加粗，
+       叠加 0.3px 同色描边让笔画更实、避免合成加粗导致的边缘发虚 */
+    -webkit-text-stroke: 0.3px currentColor;
+    opacity: 1;
+}
+
+.cd-nav__badge {
+    flex: 0 0 auto;
+    font-size: var(--cd-font-size-nav-badge);
+}
+
+/* ---------- 二级菜单：气泡浮层 ----------
+   为什么用 position: fixed 而不是 absolute：.cd-sidebar__nav 是 overflow-y:auto，
+   上层 .cd-sidebar 与 .cd-page 是 overflow:hidden，absolute 浮层一旦超出容器边界
+   就会被整块裁剪。fixed 相对视口定位，不受这些滚动/裁剪容器影响。
+   坐标由 cd-layout.js 在鼠标进入一级项时按 getBoundingClientRect 写入
+   --cd-sub-x / --cd-sub-y 两个自定义属性。 */
+.cd-nav-sub {
+    position: fixed;
+    top: var(--cd-sub-y, 0);
+    left: var(--cd-sub-x, 0);
+    /* 固定最小宽度，保证气泡内容不被 200px 的侧栏宽度压窄 */
+    min-width: 200px;
+    list-style: none;
+    margin: 0;
+    padding: 0.3rem 0;
+    background: var(--bs-body-bg, #fff);
+    border: 1px solid var(--bs-border-color, #dee2e6);
+    border-radius: 0.5rem;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+    z-index: 1050;
+    /* 用 visibility + opacity 而非 display:none 隐藏：
+       display:none 时元素 offsetHeight 恒为 0，会让 JS 的底部溢出判断失效，
+       而 visibility:hidden 的元素仍可读取尺寸，且不响应鼠标事件 */
+    visibility: hidden;
+    opacity: 0;
+    transform: translateX(-4px);
+    transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s;
+}
+
+/* 未激活态下 .cd-nav--activated 不存在，选择器不命中，任何气泡都不会显示；
+   激活态下鼠标进入一级项才显示。气泡是该菜单项的 DOM 子元素，
+   因此鼠标移入气泡时父级的 :hover 依然成立，不会出现闪断。 */
+.cd-nav--activated .cd-nav-item:hover > .cd-nav-sub {
+    visibility: visible;
+    opacity: 1;
+    transform: translateX(0);
+}
+
+.cd-nav-sub-item {
+    display: block;
+}
+
+.cd-nav-sub-link {
+    display: block;
+    /* 气泡内不需要树形缩进，左右留出统一内边距即可 */
+    padding: 0.4rem 0.9rem;
+    color: var(--bs-secondary-color, #6c757d);
+    font-size: var(--cd-font-size-nav-sub);
+    line-height: 1.4;
+    text-decoration: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.cd-nav-sub-link:hover {
+    background: var(--bs-tertiary-bg, #f8f9fa);
+    color: var(--bs-body-color, #212529);
+}
+
+/* ---------- 收缩态：只留图标 ---------- */
+.cd-sidebar--collapsed .cd-logo__text,
+.cd-sidebar--collapsed .cd-nav-link__text,
+.cd-sidebar--collapsed .cd-nav-link__caret,
+.cd-sidebar--collapsed .cd-nav__badge,
+.cd-sidebar--collapsed .cd-sidebar__footer-text {
+    display: none;
+}
+
+/* 收缩态把头部改为纵向堆叠：Logo 图标在上，收缩按钮在下 */
+.cd-sidebar--collapsed .cd-sidebar__header {
+    flex-direction: column;
+    justify-content: center;
+    /* 纵向堆叠后固定 56px 会挤压内容，改为自适应高度 */
+    height: auto;
+    padding: 0.875rem 0;
+    gap: 0.75rem;
+}
+
+/* 收缩态只保留图标并水平居中，文字由已有的 .cd-logo__text 隐藏规则处理 */
+.cd-sidebar--collapsed .cd-logo {
+    justify-content: center;
+    gap: 0;
+}
+
+.cd-sidebar--collapsed .cd-nav-link {
+    justify-content: center;
+    /* 收缩态只剩图标，加大上下内边距让相邻图标之间有足够呼吸空间 */
+    padding: 0.9rem 0;
+}
+
+.cd-sidebar--collapsed .cd-sidebar__footer {
+    padding-left: 0;
+    padding-right: 0;
+    text-align: center;
+}
+
+/* ---------- 内容区 ---------- */
+/* 表格字号统一走变量，避免页面里写内联 font-size */
+.cd-table {
+    font-size: var(--cd-font-size-table);
+}
+
+/* ---------- 滚动条美化 ---------- */
+.cd-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: var(--bs-secondary-bg, #e9ecef) transparent;
+}
+
+.cd-scrollbar::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+.cd-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.cd-scrollbar::-webkit-scrollbar-thumb {
+    background: var(--bs-secondary-bg, #e9ecef);
+    border-radius: 4px;
+}
+
+.cd-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: var(--bs-secondary-color, #6c757d);
+}

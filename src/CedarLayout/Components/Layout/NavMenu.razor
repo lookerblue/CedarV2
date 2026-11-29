@@ -1,0 +1,170 @@
+﻿@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@*
+    主菜单容器。激活态 / 未激活态只用一个布尔字段表达：
+    - 未激活态：不渲染 cd-nav--activated，二级菜单的 CSS 展开选择器不命中，因此恒不展开；
+    - 激活态：鼠标经过含子菜单的一级项时由 CSS 展开二级菜单，无 SignalR 往返。
+*@
+<nav class="cd-nav @(_isActivated ? "cd-nav--activated" : string.Empty)">
+    @foreach (var item in CdMenuProvider.GetMainMenu())
+    {
+        if (item.HasChildren)
+        {
+            <div class="cd-nav-item">
+                @* 含子菜单的一级项只负责激活容器与展开子菜单，渲染为按钮以保证不触发导航 *@
+                <button type="button"
+                        class="cd-nav-link"
+                        title="@item.Title"
+                        @onclick="ActivateMenu">
+                    <i class="@item.Icon cd-nav-link__icon" aria-hidden="true"></i>
+                    <span class="cd-nav-link__text">@item.Title</span>
+                    <i class="bi bi-chevron-compact-right cd-nav-link__caret" aria-hidden="true"></i>
+                </button>
+
+                <ul class="cd-nav-sub">
+                    @foreach (var child in item.Children)
+                    {
+                        <li class="cd-nav-sub-item" @onclick="DeactivateMenu">
+                            <NavLink class="cd-nav-sub-link" href="@child.Href" title="@child.Title">
+                                @child.Title
+                            </NavLink>
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+        else
+        {
+            @* 点击事件挂在外层容器上：NavLink 内部会覆盖自身 onclick 用于拦截导航，
+               直接写在 NavLink 上的 @onclick 不会生效，因此靠冒泡在外层处理复位 *@
+            <div class="cd-nav-item" @onclick="DeactivateMenu">
+                <NavLink class="cd-nav-link"
+                         href="@item.Href"
+                         Match="@(item.ExactMatch ? NavLinkMatch.All : NavLinkMatch.Prefix)"
+                         title="@item.Title">
+                    <i class="@item.Icon cd-nav-link__icon" aria-hidden="true"></i>
+                    <span class="cd-nav-link__text">@item.Title</span>
+                </NavLink>
+            </div>
+        }
+    }
+</nav>
+
+@code {
+    /// <summary>
+    /// 传递给 JS 的组件引用，使 JS 能在点击侧栏外部时回调本组件的
+    /// <see cref="DeactivateMenuAsync"/> 方法。
+    /// </summary>
+    private DotNetObjectReference<NavMenu>? _dotNetRef;
+
+    /// <summary>动态 import 的 cd-layout.js 模块引用，用于调用注册/注销函数。</summary>
+    private IJSObjectReference? _module;
+
+    /// <summary>侧栏外点击监听器标识，注销时需原样传回 JS。</summary>
+    private int _listenerId;
+
+    /// <summary>二级菜单气泡定位监听器标识，注销时需原样传回 JS。</summary>
+    private int _submenuPositionListenerId;
+
+    /// <summary>主菜单容器是否处于激活态。初始为未激活态。</summary>
+    private bool _isActivated;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        // 兜底复位：前进/后退等非菜单点击引起的导航同样需要退出激活态
+        Navigation.LocationChanged += HandleLocationChanged;
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        _dotNetRef = DotNetObjectReference.Create(this);
+        // 以 ES 模块方式加载，模块只在首次 import 时执行一次，不会在页面中重复初始化
+        _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/cd-layout.js");
+        _listenerId = await _module.InvokeAsync<int>("register", _dotNetRef, ".cd-sidebar");
+
+        // 气泡浮层的坐标由 JS 在鼠标进入一级项时写入 CSS 变量，与激活态判定无关，
+        // 因此与侧栏外点击监听一起在首次渲染后挂载一次即可
+        _submenuPositionListenerId = await _module.InvokeAsync<int>("attachSubmenuPosition", ".cd-nav");
+    }
+
+    /// <summary>
+    /// 把主菜单容器置为激活态。已处于激活态时重复点击无副作用，
+    /// 二级菜单气泡的显示与隐藏由 CSS hover 接管。
+    /// 气泡是 fixed 浮层，不受侧栏宽度限制，因此收缩态下同样可以直接弹出，
+    /// 无需先展开侧栏。
+    /// </summary>
+    private void ActivateMenu() => _isActivated = true;
+
+    /// <summary>
+    /// 把主菜单容器置为未激活态。由菜单项点击（导航）与导航完成事件调用。
+    /// </summary>
+    private void DeactivateMenu() => _isActivated = false;
+
+    /// <summary>
+    /// 供 JS 在点击侧栏外部区域时回调，用于退出激活态。
+    /// </summary>
+    /// <returns>表示异步操作已完成的任务。</returns>
+    [JSInvokable]
+    public Task DeactivateMenuAsync()
+    {
+        if (_isActivated)
+        {
+            _isActivated = false;
+            // JSInvokable 不在 UI 事件管线内，需要显式触发重新渲染
+            StateHasChanged();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// 处理路由变更：导航完成后无条件退出激活态。
+    /// </summary>
+    /// <param name="sender">事件源。</param>
+    /// <param name="e">路由变更参数，此处不使用。</param>
+    private void HandleLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        if (!_isActivated)
+        {
+            return;
+        }
+
+        _isActivated = false;
+        // LocationChanged 可能不在渲染上下文中触发，统一切回组件同步上下文
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>
+    /// 释放 JS 监听与模块引用。必须注销，否则组件销毁后残留的 document 监听
+    /// 仍会尝试回调已失效的 DotNetObjectReference。
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        Navigation.LocationChanged -= HandleLocationChanged;
+
+        if (_module is not null)
+        {
+            try
+            {
+                await _module.InvokeVoidAsync("unregister", _listenerId);
+                await _module.InvokeVoidAsync("detachSubmenuPosition", _submenuPositionListenerId);
+                await _module.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // 服务端连接已断开（刷新或关闭页面），JS 运行时不可用，无需清理
+            }
+        }
+
+        _dotNetRef?.Dispose();
+    }
+}
