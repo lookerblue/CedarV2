@@ -8,6 +8,9 @@ builder.Services.AddRazorComponents()
 
 var app = builder.Build();
 
+app.UsePathBase("/cedar-layout-v2_0");
+app.MapBlazorHub("cedar-layout-v2_0/_blazor");
+
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {
