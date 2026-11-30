@@ -3,6 +3,16 @@
 
 <PageTitle>Weather</PageTitle>
 
+<SectionContent SectionName="CdMainHeader">
+    <span class="fw-semibold">天气</span>
+</SectionContent>
+
+<SectionContent SectionName="CdMainFooter">
+    <span class="small text-secondary">
+        @(forecasts is null ? "正在加载数据…" : $"共 {forecasts.Length} 条数据")
+    </span>
+</SectionContent>
+
 <h1>Weather</h1>
 
 <p>This component demonstrates showing data.</p>
@@ -42,7 +52,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         // Simulate asynchronous loading to demonstrate streaming rendering
-        await Task.Delay(500);
+        await Task.Delay(100);
 
         var startDate = DateOnly.FromDateTime(DateTime.Now);
         var summaries = new[] { "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching" };

@@ -30,7 +30,7 @@
     @* 右侧主区：上中下三段 *@
     <div class="cd-main">
         <header class="cd-main__header">
-            <span class="fw-semibold">Cedar 控制台</span>
+            <SectionOutlet SectionName="CdMainHeader" />
         </header>
 
         @* 中部不限高，内容超出视口时由本容器内部滚动 *@
@@ -39,7 +39,7 @@
         </main>
 
         <footer class="cd-main__footer">
-            <span class="small text-secondary">Cedar 布局框架 · 底部固定 60px</span>
+            <SectionOutlet SectionName="CdMainFooter" />
         </footer>
     </div>
 </div>
