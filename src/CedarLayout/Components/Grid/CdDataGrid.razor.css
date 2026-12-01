@@ -48,6 +48,8 @@
     /* 清除 Bootstrap .table 默认的表头底部 2px 边框，统一交由下方阴影绘制 */
     border: none;
     box-shadow: inset -1px -1px 0 0 var(--bs-border-color, #dee2e6);
+    /* 单元格内边距：统一 0.36rem，覆盖 Bootstrap .table-sm 的 .25rem */
+    padding: 0.36rem;
     /* 禁止单元格内容换行：日期等含连字符的文字若换行会折成多行，
        列宽不足时通过横向滚动查看而非折行。 */
     white-space: nowrap;
@@ -55,22 +57,32 @@
 
 /* ---------- 固定表头：sticky 吸顶（相对滚动容器） ----------
    吸顶分隔线由上面的 inset 阴影承担（稳定无间隙），这里只负责 sticky 定位、
-   背景与层级。背景必须显式设置，否则滚动时表体内容从表头下透出。 */
+   背景与层级。背景必须显式设置，否则滚动时表体内容从表头下透出。
+   背景使用浅灰 #f8f9fa，与侧栏 .text-bg-light 保持一致。 */
 .cd-grid__body ::deep table > thead > tr > th {
     position: sticky;
     top: 0;
     z-index: 3;
-    background: var(--bs-body-bg, #fff);
+    background: var(--bs-light, #f8f9fa);
 }
 
 /* ---------- 冻结列：position sticky + 左偏移 ----------
    sticky 的 left 偏移由 JS（CdDataGrid.razor.js）测量各列宽度后累加写入，
-   这里只声明 sticky 的基础视觉（背景、层级、最右冻结列阴影）。 */
+   这里只声明 sticky 的基础视觉（背景、层级、最右冻结列阴影）。
+   冻结列（含选择列，它同样被 JS 标记为 freeze）使用极浅的底色，
+   与普通列（白色）形成区域感，共同构成「冻结区」。 */
 .cd-grid__body ::deep table > thead > tr > th.cd-grid__col-freeze,
 .cd-grid__body ::deep table > tbody > tr > td.cd-grid__col-freeze {
     position: sticky;
-    background: var(--bs-body-bg, #fff);
+    background: var(--cd-grid-freeze-bg, #f4f7fb);
     z-index: 2;
+}
+
+/* 表头冻结列：背景与其它表头一致（浅灰），覆盖上面的冻结底色。
+   注意：必须用相同或更高的特异性覆盖上一条规则。上一条选择器带
+   th/td 前缀，这里用 th 前缀 + 相同结构即可。 */
+.cd-grid__body ::deep table > thead > tr > th.cd-grid__col-freeze {
+    background: var(--bs-light, #f8f9fa);
 }
 
 /* 表头里的冻结列 z-index 需高于表体冻结列，避免横向滚动时被表体遮挡 */
@@ -78,42 +90,51 @@
     z-index: 5;
 }
 
-/* 最右侧冻结列：加右阴影，描出「冻结区 / 可滚动区」边界。
-   注意：此阴影须与右侧可滚动内容叠加，故用普通外阴影（非 inset），
-   不参与布局，横向滚动时稳定无间隙。 */
+/* 最右侧冻结列（数据冻结列的最后一列）：加右侧分隔阴影，描出「冻结区 /
+   可滚动区」边界。
+   三层叠加：
+   1) 底部 1px 分隔线（inset，与其它单元格一致）
+   2) 右侧 2px 竖线（inset，主边界，颜色最实）
+   3) 向右外扩的投影（外阴影，落在滚动区上方，营造「冻结列浮于内容之上」的
+      立体感）。冻结列 z-index:2 高于右侧 static 普通列，外阴影不会被遮挡；
+      加大不透明度与扩散范围以确保肉眼清晰可见。 */
 .cd-grid__body ::deep table > thead > tr > th.cd-grid__col-freeze--last,
 .cd-grid__body ::deep table > tbody > tr > td.cd-grid__col-freeze--last {
     box-shadow: inset -1px -1px 0 0 var(--bs-border-color, #dee2e6),
-                2px 0 6px rgba(0, 0, 0, 0.12);
+                inset -2px 0 0 0 var(--cd-grid-freeze-divider, #b8c4d4),
+                6px 0 12px -2px rgba(0, 0, 0, 0.28);
 }
 
-/* ---------- 选择列：固定窄宽、内容水平垂直居中 ---------- */
+/* ---------- 选择列：固定窄宽、内容水平居中（垂直方向随单元格默认布局） ---------- */
 .cd-grid__body ::deep table > thead > tr > th.cd-grid__col-select,
 .cd-grid__body ::deep table > tbody > tr > td.cd-grid__col-select {
     min-width: 3rem;
     width: 3rem;
-    padding: 0;
-    /* 让复选框在单元格内水平垂直居中 */
+    /* 仅水平居中，垂直方向保持单元格默认（顶部对齐），
+       padding 与其它列一致（0.6rem），顶部单独加大到 0.6rem，
+       使 checkbox 相对表格顶部略下移，视觉更协调。 */
     text-align: center;
-    vertical-align: middle;
+    vertical-align: top;
+    padding-top: 0.6rem;
+    padding-bottom: 0;
 }
 
-/* 表头选择列：QuickGrid 的表头内容包裹在 .col-header-content（flex）中，需居中。
+/* 表头选择列：QuickGrid 的表头内容包裹在 .col-header-content（flex）中，需水平居中。
    同时清除 QuickGrid 默认给 .col-header-content 加的右侧列间距（--col-gap），
-   否则该间距会把 checkbox 整体左推，导致视觉上不居中。 */
+   否则该间距会把 checkbox 整体左推，导致视觉上不居中。
+   垂直方向：QuickGrid 默认 align-items:center，这里改为 flex-start 顶部对齐，
+   与「只水平居中、垂直不居中」的需求一致。 */
 .cd-grid__body ::deep th.cd-grid__col-select .col-header-content {
     justify-content: center;
-    align-items: center;
+    align-items: flex-start;
     padding-right: 0;
 }
 
-/* ---------- 复选框：水平垂直居中 ---------- */
+/* ---------- 复选框：水平居中 ---------- */
 .cd-grid__body ::deep .cd-grid__select-all,
 .cd-grid__body ::deep .cd-grid__row-select {
     margin: 0;
     cursor: pointer;
-    /* 使 input 与文字基线对齐，配合父单元格 vertical-align: middle 实现垂直居中 */
-    vertical-align: middle;
 }
 
 /* 表体选择列的 td 也用 flex 让 checkbox 严格居中（避免 inline 基线的细微偏移） */
@@ -121,9 +142,21 @@
     display: table-cell;
 }
 
-/* ---------- 行悬停高亮 ---------- */
-.cd-grid__body ::deep tbody tr:hover td {
-    background: var(--bs-table-hover-bg, rgba(0, 0, 0, 0.03));
+/* ---------- 行悬停：无 hover 效果 ----------
+   已按需求移除 hover 高亮。 */
+
+/* ---------- 选中行高亮 ----------
+   当行内选择列 checkbox 处于勾选（:checked）状态时，整行背景高亮。
+   使用 :has() 选择器定位「包含勾选 checkbox 的 tr」，无需额外 JS 或
+   在行元素上维护状态类；全选/单选勾选后浏览器自动匹配。 */
+.cd-grid__body ::deep tbody tr:has(.cd-grid__row-select:checked) td {
+    background: var(--cd-grid-row-selected-bg, #e7f1ff);
+}
+
+/* 选中行的冻结列单元格同样应用高亮背景，避免横向滚动时冻结区颜色错位。
+   （td 上同时存在 sticky 背景声明，需覆盖其默认白色） */
+.cd-grid__body ::deep tbody tr:has(.cd-grid__row-select:checked) td.cd-grid__col-freeze {
+    background: var(--cd-grid-row-selected-bg, #e7f1ff);
 }
 
 /* ---------- 占位空行（隐藏标记）----------
