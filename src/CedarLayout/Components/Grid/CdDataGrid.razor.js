@@ -1,0 +1,158 @@
+/**
+ * CdDataGrid —— 冻结列自适应偏移测量模块。
+ *
+ * 为什么需要 JS：冻结列使用 CSS position: sticky，其 left 偏移必须是绝对像素值，
+ * 而 QuickGrid 的列宽默认随内容自适应。JS 在渲染后测量各冻结列（含选择列）的
+ * 实际宽度并累加，把结果写入对应单元格的 CSS 变量 --cd-freeze-left-N，
+ * 样式表据此设置 sticky left，从而实现「冻结列随内容自适应宽度」。
+ *
+ * 该文件为 ES 模块，由组件通过 IJSRuntime 动态 import 后调用，不挂载 window。
+ */
+
+/**
+ * 冻结偏移测量逻辑，封装在一个可释放对象中，
+ * 组件销毁时调用 dispose() 注销 ResizeObserver 与事件监听。
+ *
+ * @param {HTMLElement} bodyElement 滚动容器（.cd-grid__body）。
+ * @param {number} frozenColumns 需要冻结的数据列数（不含选择列）。
+ * @returns {{ dispose: () => void }}
+ */
+export function attachFreeze(bodyElement, frozenColumns) {    const table = bodyElement?.querySelector('table.quickgrid, table');
+
+    if (!table) {
+        return { dispose() { } };
+    }
+
+    /** 是否启用了选择列（选择列恒为第 0 列，需计入偏移） */
+    const hasSelectCol = bodyElement.dataset.selectable === 'true';
+
+    /** 实际需要冻结的总列数 = 选择列(0/1) + 数据冻结列数 */
+    const totalFreezeCols = (hasSelectCol ? 1 : 0) + Number(frozenColumns || 0);
+
+    if (totalFreezeCols <= 0) {
+        return { dispose() { } };
+    }
+
+    /**
+     * 读取 thead 与 tbody 第一行的所有 th/td，确定每列的冻结标记与宽度。
+     * 为避免频繁查询，用 data 属性标记列索引，测量时按索引对齐 thead 与 tbody。
+     */
+    const measure = () => {
+        const headerCells = Array.from(table.tHead?.rows[0]?.cells ?? []);
+        const bodyRows = Array.from(table.tBodies ?? []).flatMap(b => Array.from(b.rows));
+        const firstBodyCells = bodyRows[0] ? Array.from(bodyRows[0].cells) : [];
+
+        if (headerCells.length === 0) {
+            return;
+        }
+
+        // 逐列累加偏移
+        let accumulated = 0;
+
+        for (let i = 0; i < headerCells.length && i < totalFreezeCols; i++) {
+            const th = headerCells[i];
+
+            // 当前列的 sticky left = 前面所有列宽度之和
+            const leftOffset = accumulated;
+            applySticky(th, leftOffset, i === totalFreezeCols - 1);
+
+            // 表体对应列（所有数据行的第 i 列）
+            for (const row of bodyRows) {
+                const td = row.cells[i];
+                if (td) {
+                    applySticky(td, leftOffset, i === totalFreezeCols - 1);
+                }
+            }
+
+            // 累加当前列宽度（用 th 的实际渲染宽度，含 padding/border）
+            accumulated += th.offsetWidth;
+        }
+    };
+
+    /**
+     * 给单个单元格写入 sticky 左偏移与「是否为最右冻结列」标记。
+     * @param {HTMLElement} cell th 或 td
+     * @param {number} leftOffset 左偏移（px）
+     * @param {boolean} isLast 是否为最后一个冻结列（用于描边阴影）
+     */
+    const applySticky = (cell, leftOffset, isLast) => {
+        cell.classList.add('cd-grid__col-freeze');
+        cell.style.left = `${leftOffset}px`;
+        if (isLast) {
+            cell.classList.add('cd-grid__col-freeze--last');
+        } else {
+            cell.classList.remove('cd-grid__col-freeze--last');
+        }
+    };
+
+    // 初次测量（微任务延迟，确保 Blazor 已完成 DOM 渲染）
+    let measureScheduled = false;
+    const scheduleMeasure = () => {
+        if (measureScheduled) {
+            return;
+        }
+        measureScheduled = true;
+        requestAnimationFrame(() => {
+            measureScheduled = false;
+            measure();
+        });
+    };
+
+    scheduleMeasure();
+
+    // 监听容器尺寸变化：列宽随内容/容器变化时重新测量
+    let resizeObserver = null;
+    if (typeof ResizeObserver !== 'undefined') {
+        resizeObserver = new ResizeObserver(() => scheduleMeasure());
+        resizeObserver.observe(bodyElement);
+        if (table.tHead) {
+            resizeObserver.observe(table.tHead);
+        }
+    }
+
+    // 监听表体结构变化：翻页/筛选/排序时 QuickGrid 会重建 tbody 内的行，
+    // 新渲染的 td 元素没有冻结类与 left 偏移，必须重新执行 measure 给它们补上。
+    // ResizeObserver 无法捕获这类「行替换」——表头与容器尺寸都不变，因此必须
+    // 用 MutationObserver 监听表结构变化。直接观察 table 本身（含子树），
+    // 无论 QuickGrid 是替换整个 tbody 还是仅更新内部 tr，都能被捕获。
+    let mutationObserver = null;
+    if (typeof MutationObserver !== 'undefined') {
+        mutationObserver = new MutationObserver(() => scheduleMeasure());
+        mutationObserver.observe(table, { childList: true, subtree: true });
+    }
+
+    // 兜底：窗口尺寸变化时重新测量
+    const onWindowResize = () => scheduleMeasure();
+    window.addEventListener('resize', onWindowResize);
+
+    return {
+        dispose() {
+            if (resizeObserver) {
+                resizeObserver.disconnect();
+                resizeObserver = null;
+            }
+            if (mutationObserver) {
+                mutationObserver.disconnect();
+                mutationObserver = null;
+            }
+            window.removeEventListener('resize', onWindowResize);
+        }
+    };
+}
+
+/**
+ * 设置全选 checkbox 的 indeterminate（半选）状态。
+ *
+ * 为什么需要 JS：indeterminate 是 DOM 属性而非 HTML attribute，
+ * Blazor 的 AddAttribute 只能写 HTML attribute，无法设置它，
+ * 因此必须通过 JS 直接操作 element.indeterminate。
+ *
+ * @param {HTMLInputElement} element 全选 checkbox 元素。
+ * @param {boolean} indeterminate 是否处于半选态。
+ */
+export function setSelectAllIndeterminate(element, indeterminate) {
+    if (element) {
+        element.indeterminate = !!indeterminate;
+    }
+}
+

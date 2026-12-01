@@ -1,0 +1,318 @@
+@namespace CedarLayout.Components.Grid
+@typeparam TGridItem
+@using Microsoft.AspNetCore.Components.QuickGrid
+@using Microsoft.AspNetCore.Components.Rendering
+@attribute [CascadingTypeParameter("TGridItem")]
+@implements IAsyncDisposable
+
+@* ----------------------------------------------------------------------------
+   CdDataGrid —— 基于 QuickGrid 增强的数据表格组件。
+
+   在官方 QuickGrid 基础上补齐四项能力：
+   1. 固定表头（CSS sticky）
+   2. 冻结指定列（CSS sticky + JS 自适应偏移）
+   3. 自动适应外层容器高度（flex 布局 + body 独占滚动）
+   4. 选择列 + 表头全选（作用于当前页）
+
+   实现要点：
+   - 外层 .cd-grid 用 flex column 撑满父容器；滚动容器 .cd-grid__body 设
+     flex:1 + overflow:auto + min-height:0，滚动只发生在 body 内。
+   - 选择列通过 TemplateColumn 注入，排在用户列（ChildContent）之前。
+   - 冻结列由 JS（CdDataGrid.razor.js）在渲染后测量各列宽度，累加写入
+     内联 style.left，实现「冻结列随内容自适应」。
+   ---------------------------------------------------------------------------- *@
+
+<div class="cd-grid @CssClass" style="@Style">
+    @if (ShowToolbar)
+    {
+        <div class="cd-grid__toolbar">
+            @ToolbarContent
+        </div>
+    }
+
+    <div class="cd-grid__body @BodyClass"
+         @ref="_bodyElement"
+         data-freeze-count="@FrozenColumns"
+         data-selectable="@(Selectable ? "true" : "false")">
+        <QuickGrid Items="@Items"
+                   ItemsProvider="@ItemsProvider"
+                   Pagination="@Pagination"
+                   Class="@GridClassName"
+                   TGridItem="TGridItem">
+            @ColumnDefinitions
+        </QuickGrid>
+    </div>
+</div>
+
+@code {
+    /// <summary>滚动容器引用，供 JS 测量冻结列宽度。</summary>
+    private ElementReference _bodyElement;
+
+    /// <summary>JS 模块引用。</summary>
+    private IJSObjectReference? _jsModule;
+
+    /// <summary>冻结列测量句柄，组件销毁时释放。</summary>
+    private IJSObjectReference? _freezeHandle;
+
+    // ------------------------------------------------------------------------
+    // 对外参数
+    // ------------------------------------------------------------------------
+
+    /// <summary>数据源（IQueryable）。与 ItemsProvider 二选一。</summary>
+    [Parameter] public IQueryable<TGridItem>? Items { get; set; }
+
+    /// <summary>异步数据源提供器（用于服务端分页等场景）。与 Items 二选一。</summary>
+    [Parameter] public GridItemsProvider<TGridItem>? ItemsProvider { get; set; }
+
+    /// <summary>分页状态。为空则不启用分页。</summary>
+    [Parameter] public PaginationState? Pagination { get; set; }
+
+    /// <summary>列定义（PropertyColumn / TemplateColumn 等）。</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>是否显示工具栏区域。开启后需提供 ToolbarContent。</summary>
+    [Parameter] public bool ShowToolbar { get; set; }
+
+    /// <summary>工具栏内容（如批量操作按钮、搜索框等）。</summary>
+    [Parameter] public RenderFragment? ToolbarContent { get; set; }
+
+    /// <summary>是否启用选择列与全选。默认 false。</summary>
+    [Parameter] public bool Selectable { get; set; }
+
+    /// <summary>冻结列数（不含选择列，从最左侧数据列起算）。默认 0。</summary>
+    [Parameter] public int FrozenColumns { get; set; }
+
+    /// <summary>附加到外层容器的 CSS 类。</summary>
+    [Parameter] public string? CssClass { get; set; }
+
+    /// <summary>附加到滚动容器的 CSS 类（默认 cd-scrollbar）。</summary>
+    [Parameter] public string? BodyClass { get; set; }
+
+    /// <summary>传给 QuickGrid 的 CSS 类（默认 table table-bordered table-sm cd-table）。</summary>
+    [Parameter] public string? GridClass { get; set; }
+
+    /// <summary>外层容器内联样式（例如显式 height）。</summary>
+    [Parameter] public string? Style { get; set; }
+
+    /// <summary>当前选中的项集合。双向绑定。</summary>
+    [Parameter] public ICollection<TGridItem> SelectedItems { get; set; } = new HashSet<TGridItem>();
+
+    /// <summary>选中项变化事件（双向绑定）。</summary>
+    [Parameter] public EventCallback<ICollection<TGridItem>> SelectedItemsChanged { get; set; }
+
+    /// <summary>选中项变化后的额外通知回调（便于读取最新集合）。</summary>
+    [Parameter] public EventCallback<ICollection<TGridItem>> OnSelectedItemsChanged { get; set; }
+
+    // ------------------------------------------------------------------------
+    // 计算属性
+    // ------------------------------------------------------------------------
+
+    private string GridClassName => string.IsNullOrEmpty(GridClass)
+        ? "table table-sm cd-table"
+        : GridClass;
+
+    /// <summary>
+    /// 组合后的列定义：选择列（若启用）排在用户列之前。
+    /// </summary>
+    private RenderFragment ColumnDefinitions => builder =>
+    {
+        if (Selectable)
+        {
+            builder.OpenComponent<TemplateColumn<TGridItem>>(0);
+            builder.AddAttribute(1, nameof(TemplateColumn<TGridItem>.Class), "cd-grid__col-select");
+            builder.AddAttribute(2, nameof(TemplateColumn<TGridItem>.Align), Align.Center);
+            builder.AddAttribute(3, nameof(TemplateColumn<TGridItem>.HeaderTemplate),
+                (RenderFragment<ColumnBase<TGridItem>>)(_ => RenderSelectAllHeader));
+            builder.AddAttribute(4, nameof(TemplateColumn<TGridItem>.ChildContent),
+                (RenderFragment<TGridItem>)(item => RenderRowCheckbox(item)));
+            builder.CloseComponent();
+        }
+
+        builder.AddContent(5, ChildContent);
+    };
+
+    // ------------------------------------------------------------------------
+    // 选择列渲染
+    // ------------------------------------------------------------------------
+
+    /// <summary>选择列表头内容：全选 checkbox（含半选态）。</summary>
+    private RenderFragment RenderSelectAllHeader => builder =>
+    {
+        builder.OpenElement(0, "input");
+        builder.AddAttribute(1, "type", "checkbox");
+        builder.AddAttribute(2, "class", "form-check-input cd-grid__select-all");
+        builder.AddAttribute(3, "aria-label", "全选当前页");
+        builder.AddAttribute(4, "checked", IsAllSelected);
+        builder.AddAttribute(5, "onchange", EventCallback.Factory.Create<ChangeEventArgs>(this, OnSelectAllChanged));
+        // indeterminate 是 DOM 属性而非 HTML attribute，Blazor 的 AddAttribute
+        // 无法可靠设置，故捕获元素引用后在渲染完成后通过 JS 写入。
+        builder.AddElementReferenceCapture(6, reference => _selectAllRef = reference);
+        builder.CloseElement();
+    };
+
+    /// <summary>全选 checkbox 的元素引用，用于 JS 侧设置 indeterminate 半选态。</summary>
+    private ElementReference _selectAllRef;
+
+    /// <summary>选择列单元格内容：行 checkbox。</summary>
+    private RenderFragment RenderRowCheckbox(TGridItem item) => builder =>
+    {
+        builder.OpenElement(0, "input");
+        builder.AddAttribute(1, "type", "checkbox");
+        builder.AddAttribute(2, "class", "form-check-input cd-grid__row-select");
+        builder.AddAttribute(3, "aria-label", "选择当前行");
+        builder.AddAttribute(4, "checked", IsSelected(item));
+        builder.AddAttribute(5, "onchange", EventCallback.Factory.Create<ChangeEventArgs>(this, e => OnRowSelectChanged(e, item)));
+        builder.CloseElement();
+    };
+
+    // ------------------------------------------------------------------------
+    // 选择状态
+    // ------------------------------------------------------------------------
+
+    private bool IsSelected(TGridItem item) => SelectedItems.Contains(item);
+
+    /// <summary>当前页是否全选（全选 → checked）。</summary>
+    private bool IsAllSelected
+    {
+        get
+        {
+            var items = GetCurrentPageItems();
+            var count = 0;
+            foreach (var item in items)
+            {
+                count++;
+                if (!IsSelected(item)) return false;
+            }
+            return count > 0;
+        }
+    }
+
+    /// <summary>当前页部分选中（半选态）。</summary>
+    private bool IsIndeterminate
+    {
+        get
+        {
+            var any = false;
+            var all = true;
+            var count = 0;
+            foreach (var item in GetCurrentPageItems())
+            {
+                count++;
+                var selected = IsSelected(item);
+                if (selected) any = true;
+                if (!selected) all = false;
+            }
+            return count > 0 && any && !all;
+        }
+    }
+
+    private void OnSelectAllChanged(ChangeEventArgs e)
+    {
+        var shouldSelect = e.Value is bool b && b;
+        ToggleSelectAllOnPage(shouldSelect);
+    }
+
+    private async void OnRowSelectChanged(ChangeEventArgs e, TGridItem item)
+    {
+        var isChecked = e.Value is bool b && b;
+        SetSelected(item, isChecked);
+        await NotifySelectionChanged();
+        StateHasChanged();
+    }
+
+    private void SetSelected(TGridItem item, bool selected)
+    {
+        if (selected)
+        {
+            SelectedItems.Add(item);
+        }
+        else
+        {
+            SelectedItems.Remove(item);
+        }
+    }
+
+    /// <summary>切换当前页全选状态。仅作用于当前页数据。</summary>
+    private async void ToggleSelectAllOnPage(bool select)
+    {
+        foreach (var item in GetCurrentPageItems())
+        {
+            SetSelected(item, select);
+        }
+        await NotifySelectionChanged();
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// 获取当前页数据项。
+    /// 分页场景下 QuickGrid 只渲染当前页，通过 Items + Pagination 计算范围。
+    /// ItemsProvider 场景无法在服务端枚举全部项，此时全选仅作用于当前页
+    /// 实际渲染的行（GetCurrentPageItems 无法精确获取时退化为空，全选无效，
+    /// 调用方应优先使用 Items 模式以支持全选）。
+    /// </summary>
+    private IEnumerable<TGridItem> GetCurrentPageItems()
+    {
+        if (Items is not null)
+        {
+            if (Pagination is not null)
+            {
+                return Items.Skip(Pagination.CurrentPageIndex * Pagination.ItemsPerPage)
+                            .Take(Pagination.ItemsPerPage);
+            }
+            return Items;
+        }
+        return Enumerable.Empty<TGridItem>();
+    }
+
+    // ------------------------------------------------------------------------
+    // 通知
+    // ------------------------------------------------------------------------
+
+    private async Task NotifySelectionChanged()
+    {
+        await SelectedItemsChanged.InvokeAsync(SelectedItems);
+        await OnSelectedItemsChanged.InvokeAsync(SelectedItems);
+    }
+
+    // ------------------------------------------------------------------------
+    // 生命周期
+    // ------------------------------------------------------------------------
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            if (FrozenColumns > 0 || Selectable)
+            {
+                _jsModule = await JSRuntime.InvokeAsync<IJSObjectReference>(
+                    "import", "./Components/Grid/CdDataGrid.razor.js");
+                _freezeHandle = await _jsModule.InvokeAsync<IJSObjectReference>(
+                    "attachFreeze", _bodyElement, FrozenColumns);
+            }
+        }
+
+        // 每次渲染后同步全选 checkbox 的 indeterminate 半选态
+        // （indeterminate 是 DOM 属性，需经 JS 写入）
+        if (Selectable && _jsModule is not null)
+        {
+            await _jsModule.InvokeVoidAsync(
+                "setSelectAllIndeterminate", _selectAllRef, IsIndeterminate);
+        }
+    }
+
+    /// <summary>释放 JS 侧资源。</summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (_freezeHandle is not null)
+        {
+            try { await _freezeHandle.InvokeVoidAsync("dispose"); } catch { }
+            try { await _freezeHandle.DisposeAsync(); } catch { }
+        }
+        if (_jsModule is not null)
+        {
+            try { await _jsModule.DisposeAsync(); } catch { }
+        }
+    }
+
+    [Inject] private IJSRuntime JSRuntime { get; set; } = default!;
+}

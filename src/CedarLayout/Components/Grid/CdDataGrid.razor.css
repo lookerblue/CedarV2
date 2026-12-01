@@ -1,0 +1,124 @@
+/* ============================================================================
+   CdDataGrid —— 增强型数据表格组件样式
+   ----------------------------------------------------------------------------
+   命名规范：所有类以 cd-grid 开头，与全局 cd-* 体系保持一致。
+   选择器通过 :deep 穿透到 QuickGrid 内部生成的原生 table/th/td 元素。
+
+   关键设计：所有单元格的分隔线统一用 box-shadow（inset）绘制，而不是 border。
+   原因：sticky 元素的 border 是「物理」边框，会随元素一起移动，滚动时与相邻
+   内容之间会露出 1px 间隙。而 inset 阴影不参与布局、始终贴合元素边缘，
+   滚动时保持稳定，因此固定表头/冻结列的分隔线必须用阴影而非边框。
+   ============================================================================ */
+
+/* ---------- 外层容器：flex column，撑满父容器 ---------- */
+.cd-grid {
+    display: flex;
+    flex-direction: column;
+    /* 高度由父容器决定：
+       - 作为 flex 子项时配合 flex-grow-1 撑满剩余高度；
+       - 需要固定高度时通过 Style="height:..." 显式指定。 */
+    min-height: 0;
+    overflow: hidden;
+}
+
+/* ---------- 工具栏（可选） ---------- */
+.cd-grid__toolbar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 0;
+}
+
+/* ---------- 滚动容器：独占剩余高度，滚动只发生在这里 ---------- */
+.cd-grid__body {
+    flex: 1 1 auto;
+    min-height: 0;              /* flex 子项允许收缩，滚动才生效 */
+    overflow: auto;             /* 横向 + 纵向滚动 */
+    position: relative;
+    border: 1px solid var(--bs-border-color, #dee2e6);
+    border-radius: 0.375rem;
+}
+
+/* ---------- 单元格边框：统一用 inset 阴影绘制（避免 sticky 间隙） ----------
+   每个 th/td 画「右侧 + 底部」两条 1px 分隔线；
+   表头行底部线即作为表头与表体的分界，表体首行不重复画顶线。 */
+.cd-grid__body ::deep table > thead > tr > th,
+.cd-grid__body ::deep table > tbody > tr > td {
+    /* 清除 Bootstrap .table 默认的表头底部 2px 边框，统一交由下方阴影绘制 */
+    border: none;
+    box-shadow: inset -1px -1px 0 0 var(--bs-border-color, #dee2e6);
+}
+
+/* ---------- 固定表头：sticky 吸顶（相对滚动容器） ----------
+   吸顶分隔线由上面的 inset 阴影承担（稳定无间隙），这里只负责 sticky 定位、
+   背景与层级。背景必须显式设置，否则滚动时表体内容从表头下透出。 */
+.cd-grid__body ::deep table > thead > tr > th {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--bs-body-bg, #fff);
+}
+
+/* ---------- 冻结列：position sticky + 左偏移 ----------
+   sticky 的 left 偏移由 JS（CdDataGrid.razor.js）测量各列宽度后累加写入，
+   这里只声明 sticky 的基础视觉（背景、层级、最右冻结列阴影）。 */
+.cd-grid__body ::deep table > thead > tr > th.cd-grid__col-freeze,
+.cd-grid__body ::deep table > tbody > tr > td.cd-grid__col-freeze {
+    position: sticky;
+    background: var(--bs-body-bg, #fff);
+    z-index: 2;
+}
+
+/* 表头里的冻结列 z-index 需高于表体冻结列，避免横向滚动时被表体遮挡 */
+.cd-grid__body ::deep table > thead > tr > th.cd-grid__col-freeze {
+    z-index: 5;
+}
+
+/* 最右侧冻结列：加右阴影，描出「冻结区 / 可滚动区」边界。
+   注意：此阴影须与右侧可滚动内容叠加，故用普通外阴影（非 inset），
+   不参与布局，横向滚动时稳定无间隙。 */
+.cd-grid__body ::deep table > thead > tr > th.cd-grid__col-freeze--last,
+.cd-grid__body ::deep table > tbody > tr > td.cd-grid__col-freeze--last {
+    box-shadow: inset -1px -1px 0 0 var(--bs-border-color, #dee2e6),
+                2px 0 6px rgba(0, 0, 0, 0.12);
+}
+
+/* ---------- 选择列：固定窄宽、内容水平垂直居中 ---------- */
+.cd-grid__body ::deep table > thead > tr > th.cd-grid__col-select,
+.cd-grid__body ::deep table > tbody > tr > td.cd-grid__col-select {
+    min-width: 3rem;
+    width: 3rem;
+    padding: 0;
+    /* 让复选框在单元格内水平垂直居中 */
+    text-align: center;
+    vertical-align: middle;
+}
+
+/* 表头选择列：QuickGrid 的表头内容包裹在 .col-header-content（flex）中，需居中。
+   同时清除 QuickGrid 默认给 .col-header-content 加的右侧列间距（--col-gap），
+   否则该间距会把 checkbox 整体左推，导致视觉上不居中。 */
+.cd-grid__body ::deep th.cd-grid__col-select .col-header-content {
+    justify-content: center;
+    align-items: center;
+    padding-right: 0;
+}
+
+/* ---------- 复选框：水平垂直居中 ---------- */
+.cd-grid__body ::deep .cd-grid__select-all,
+.cd-grid__body ::deep .cd-grid__row-select {
+    margin: 0;
+    cursor: pointer;
+    /* 使 input 与文字基线对齐，配合父单元格 vertical-align: middle 实现垂直居中 */
+    vertical-align: middle;
+}
+
+/* 表体选择列的 td 也用 flex 让 checkbox 严格居中（避免 inline 基线的细微偏移） */
+.cd-grid__body ::deep td.cd-grid__col-select {
+    display: table-cell;
+}
+
+/* ---------- 行悬停高亮 ---------- */
+.cd-grid__body ::deep tbody tr:hover td {
+    background: var(--bs-table-hover-bg, rgba(0, 0, 0, 0.03));
+}

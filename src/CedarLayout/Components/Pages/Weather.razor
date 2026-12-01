@@ -10,20 +10,18 @@
 
 <SectionContent SectionName="CdMainFooter">
     <span class="small text-secondary">
-        @(forecasts is null ? "正在加载数据…" : $"共 {forecasts.Length} 条数据")
+        @(forecasts is null ? "正在加载数据…" : $"共 {forecasts.Length} 条数据，已选 {SelectedItems.Count} 条")
     </span>
     @if (_forecastsQuery is not null)
     {
-        @* Paginator 与 QuickGrid 共享同一个 PaginationState 实例，因此放在 footer 中也能控制正文区的表格分页 *@
+        @* Paginator 与 CdDataGrid 共享同一个 PaginationState 实例，因此放在 footer 中也能控制正文区的表格分页 *@
         <div class="cd-paginator ms-auto">
             <Paginator State="_pagination" />
         </div>
     }
 </SectionContent>
 
-<h1>Weather</h1>
-
-<p>This component demonstrates showing data.</p>
+<p>This component demonstrates the enhanced <code>CdDataGrid</code> with frozen header, frozen columns, auto height, and row selection.</p>
 
 @if (forecasts == null)
 {
@@ -31,12 +29,25 @@
 }
 else
 {
-    <QuickGrid Items="_forecastsQuery" Pagination="_pagination" Class="table table-bordered table-sm cd-table">
+    <CdDataGrid Items="_forecastsQuery"
+                Pagination="_pagination"
+                Selectable="true"
+                @bind-SelectedItems="SelectedItems"
+                FrozenColumns="1"
+                CssClass="flex-grow-1">
+        <PropertyColumn Property="@(f => f.Summary)" Title="Summary" Sortable="true" />
         <PropertyColumn Property="@(f => f.Date)" Title="Date" Format="yyyy-MM-dd" Sortable="true" />
         <PropertyColumn Property="@(f => f.TemperatureC)" Title="Temp. (C)" Sortable="true" />
         <PropertyColumn Property="@(f => f.TemperatureF)" Title="Temp. (F)" Sortable="true" />
         <PropertyColumn Property="@(f => f.Summary)" Title="Summary" Sortable="true" />
-    </QuickGrid>
+        <PropertyColumn Property="@(f => f.Humidity)" Title="Humidity (%)" Sortable="true" />
+        <PropertyColumn Property="@(f => f.WindSpeed)" Title="Wind (km/h)" Sortable="true" />
+        <PropertyColumn Property="@(f => f.Pressure)" Title="Pressure (hPa)" Sortable="true" />
+        <PropertyColumn Property="@(f => f.Summary)" Title="Summary" Sortable="true" />
+        <PropertyColumn Property="@(f => f.Humidity)" Title="Humidity (%)" Sortable="true" />
+        <PropertyColumn Property="@(f => f.WindSpeed)" Title="Wind (km/h)" Sortable="true" />
+        <PropertyColumn Property="@(f => f.Pressure)" Title="Pressure (hPa)" Sortable="true" />
+    </CdDataGrid>
 }
 
 @code {
@@ -46,7 +57,7 @@ else
     private WeatherForecast[]? forecasts;
 
     /// <summary>
-    /// QuickGrid 的分页状态。实例必须保持稳定（readonly 字段），
+    /// CdDataGrid 的分页状态。实例必须保持稳定（readonly 字段），
     /// 若每次渲染都新建实例，翻页触发重渲染后分页会立即被重置回第一页。
     /// </summary>
     private readonly PaginationState _pagination = new() { ItemsPerPage = 40 };
@@ -58,6 +69,16 @@ else
     private IQueryable<WeatherForecast>? _forecastsQuery;
 
     /// <summary>
+    /// 选中项集合。CdDataGrid 双向绑定时会原地增删元素而不是替换整个集合引用，
+    /// 因此无需 readonly；由 CdDataGrid 内部保证引用稳定。
+    /// </summary>
+    /// <summary>
+    /// 选中项集合。CdDataGrid 双向绑定时会原地增删元素而不是替换整个集合引用，
+    /// 因此声明为 ICollection 类型以匹配组件的参数签名，实际实例用 HashSet。
+    /// </summary>
+    private ICollection<WeatherForecast> SelectedItems { get; set; } = new HashSet<WeatherForecast>();
+
+    /// <summary>
     /// 生成演示数据。异步延迟用于模拟真实数据加载过程。
     /// </summary>
     protected override async Task OnInitializedAsync()
@@ -67,14 +88,17 @@ else
 
         var startDate = DateOnly.FromDateTime(DateTime.Now);
         var summaries = new[] { "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching" };
-        forecasts = Enumerable.Range(1, 50).Select(index => new WeatherForecast
+        forecasts = Enumerable.Range(1, 90).Select(index => new WeatherForecast
         {
             Date = startDate.AddDays(index),
             TemperatureC = Random.Shared.Next(-20, 55),
-            Summary = summaries[Random.Shared.Next(summaries.Length)]
+            Summary = summaries[Random.Shared.Next(summaries.Length)],
+            Humidity = Random.Shared.Next(20, 100),
+            WindSpeed = Random.Shared.Next(0, 60),
+            Pressure = Random.Shared.Next(980, 1040),
         }).ToArray();
 
-        // 在数据就绪后一次性缓存查询源，保证 QuickGrid 的 Items 引用在多次渲染间保持不变
+        // 在数据就绪后一次性缓存查询源，保证 CdDataGrid 的 Items 引用在多次渲染间保持不变
         _forecastsQuery = forecasts.AsQueryable();
     }
 
@@ -94,5 +118,14 @@ else
 
         /// <summary>华氏温度，由摄氏温度换算得出。</summary>
         public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
+
+        /// <summary>相对湿度（%）。</summary>
+        public int Humidity { get; set; }
+
+        /// <summary>风速（km/h）。</summary>
+        public int WindSpeed { get; set; }
+
+        /// <summary>气压（hPa）。</summary>
+        public int Pressure { get; set; }
     }
 }
