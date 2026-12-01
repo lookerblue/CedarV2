@@ -1,5 +1,6 @@
 ﻿@page "/weather"
 @attribute [StreamRendering]
+@using Microsoft.AspNetCore.Components.QuickGrid
 
 <PageTitle>Weather</PageTitle>
 
@@ -11,6 +12,13 @@
     <span class="small text-secondary">
         @(forecasts is null ? "正在加载数据…" : $"共 {forecasts.Length} 条数据")
     </span>
+    @if (_forecastsQuery is not null)
+    {
+        @* Paginator 与 QuickGrid 共享同一个 PaginationState 实例，因此放在 footer 中也能控制正文区的表格分页 *@
+        <div class="cd-paginator ms-auto">
+            <Paginator State="_pagination" />
+        </div>
+    }
 </SectionContent>
 
 <h1>Weather</h1>
@@ -23,32 +31,35 @@
 }
 else
 {
-    <table class="table table-bordered table-sm cd-table">
-        <thead>
-            <tr>
-                <th>Date</th>
-                <th aria-label="Temperature in Celsius">Temp. (C)</th>
-                <th aria-label="Temperature in Fahrenheit">Temp. (F)</th>
-                <th>Summary</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var forecast in forecasts)
-            {
-                <tr>
-                    <td>@forecast.Date.ToShortDateString()</td>
-                    <td>@forecast.TemperatureC</td>
-                    <td>@forecast.TemperatureF</td>
-                    <td>@forecast.Summary</td>
-                </tr>
-            }
-        </tbody>
-    </table>
+    <QuickGrid Items="_forecastsQuery" Pagination="_pagination" Class="table table-bordered table-sm cd-table">
+        <PropertyColumn Property="@(f => f.Date)" Title="Date" Format="yyyy-MM-dd" Sortable="true" />
+        <PropertyColumn Property="@(f => f.TemperatureC)" Title="Temp. (C)" Sortable="true" />
+        <PropertyColumn Property="@(f => f.TemperatureF)" Title="Temp. (F)" Sortable="true" />
+        <PropertyColumn Property="@(f => f.Summary)" Title="Summary" Sortable="true" />
+    </QuickGrid>
 }
 
 @code {
+    /// <summary>
+    /// 天气数据。为 <c>null</c> 时页面显示加载中状态，footer 也显示加载提示。
+    /// </summary>
     private WeatherForecast[]? forecasts;
 
+    /// <summary>
+    /// QuickGrid 的分页状态。实例必须保持稳定（readonly 字段），
+    /// 若每次渲染都新建实例，翻页触发重渲染后分页会立即被重置回第一页。
+    /// </summary>
+    private readonly PaginationState _pagination = new() { ItemsPerPage = 40 };
+
+    /// <summary>
+    /// 缓存的查询源。不能直接写成 Items="forecasts.AsQueryable()"：
+    /// AsQueryable 每次渲染都会返回新的实例，QuickGrid 会判定数据源已变更并重置分页。
+    /// </summary>
+    private IQueryable<WeatherForecast>? _forecastsQuery;
+
+    /// <summary>
+    /// 生成演示数据。异步延迟用于模拟真实数据加载过程。
+    /// </summary>
     protected override async Task OnInitializedAsync()
     {
         // Simulate asynchronous loading to demonstrate streaming rendering
@@ -62,13 +73,26 @@ else
             TemperatureC = Random.Shared.Next(-20, 55),
             Summary = summaries[Random.Shared.Next(summaries.Length)]
         }).ToArray();
+
+        // 在数据就绪后一次性缓存查询源，保证 QuickGrid 的 Items 引用在多次渲染间保持不变
+        _forecastsQuery = forecasts.AsQueryable();
     }
 
+    /// <summary>
+    /// 天气记录。仅供本页面演示使用，故定义为私有嵌套类型。
+    /// </summary>
     private class WeatherForecast
     {
+        /// <summary>预报日期。</summary>
         public DateOnly Date { get; set; }
+
+        /// <summary>摄氏温度。</summary>
         public int TemperatureC { get; set; }
+
+        /// <summary>天气概述。</summary>
         public string? Summary { get; set; }
+
+        /// <summary>华氏温度，由摄氏温度换算得出。</summary>
         public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
     }
 }

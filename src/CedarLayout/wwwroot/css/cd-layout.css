@@ -406,3 +406,26 @@
 .cd-scrollbar::-webkit-scrollbar-thumb:hover {
     background: var(--bs-secondary-color, #6c757d);
 }
+
+/* ---------- 主区底部的 QuickGrid 分页器 ----------
+   底部容器固定 60px，需压缩 Paginator 的默认内边距与字号，
+   否则会出现纵向溢出或把左侧文字挤出可视区域。 */
+.cd-paginator .paginator {
+    padding: 0;
+    margin: 0;
+    font-size: 0.8rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: nowrap;
+}
+
+.cd-paginator .paginator button {
+    padding: 0.1rem 0.45rem;
+    line-height: 1.4;
+}
+
+.cd-paginator .paginator select {
+    padding: 0.1rem 0.3rem;
+    font-size: 0.8rem;
+}
