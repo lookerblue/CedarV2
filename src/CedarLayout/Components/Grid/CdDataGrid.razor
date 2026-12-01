@@ -108,7 +108,7 @@
     // ------------------------------------------------------------------------
 
     private string GridClassName => string.IsNullOrEmpty(GridClass)
-        ? "table table-sm cd-table"
+        ? "table cd-table"
         : GridClass;
 
     /// <summary>
@@ -282,7 +282,9 @@
     {
         if (firstRender)
         {
-            if (FrozenColumns > 0 || Selectable)
+            // 冻结列偏移、占位行隐藏都需要 JS：冻结/选择列需要测量偏移，
+            // 分页需要隐藏数据不足时的占位空行。
+            if (FrozenColumns > 0 || Selectable || Pagination is not null)
             {
                 _jsModule = await JSRuntime.InvokeAsync<IJSObjectReference>(
                     "import", "./Components/Grid/CdDataGrid.razor.js");

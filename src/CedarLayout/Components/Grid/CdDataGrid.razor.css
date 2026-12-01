@@ -48,6 +48,9 @@
     /* 清除 Bootstrap .table 默认的表头底部 2px 边框，统一交由下方阴影绘制 */
     border: none;
     box-shadow: inset -1px -1px 0 0 var(--bs-border-color, #dee2e6);
+    /* 禁止单元格内容换行：日期等含连字符的文字若换行会折成多行，
+       列宽不足时通过横向滚动查看而非折行。 */
+    white-space: nowrap;
 }
 
 /* ---------- 固定表头：sticky 吸顶（相对滚动容器） ----------
@@ -121,4 +124,12 @@
 /* ---------- 行悬停高亮 ---------- */
 .cd-grid__body ::deep tbody tr:hover td {
     background: var(--bs-table-hover-bg, rgba(0, 0, 0, 0.03));
+}
+
+/* ---------- 占位空行（隐藏标记）----------
+   QuickGrid 分页模式下，最后一页数据不足 ItemsPerPage 时会用空 <tr> 填充。
+   这些占位行由 JS（CdDataGrid.razor.js）识别后添加 .cd-grid__row--placeholder
+   类并隐藏，避免「很多空白行」与表格下方大片留白。这里只声明隐藏样式。 */
+.cd-grid__body ::deep tbody tr.cd-grid__row--placeholder {
+    display: none;
 }

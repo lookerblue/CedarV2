@@ -17,7 +17,8 @@
  * @param {number} frozenColumns 需要冻结的数据列数（不含选择列）。
  * @returns {{ dispose: () => void }}
  */
-export function attachFreeze(bodyElement, frozenColumns) {    const table = bodyElement?.querySelector('table.quickgrid, table');
+export function attachFreeze(bodyElement, frozenColumns) {
+    const table = bodyElement?.querySelector('table.quickgrid, table');
 
     if (!table) {
         return { dispose() { } };
@@ -29,18 +30,44 @@ export function attachFreeze(bodyElement, frozenColumns) {    const table = body
     /** 实际需要冻结的总列数 = 选择列(0/1) + 数据冻结列数 */
     const totalFreezeCols = (hasSelectCol ? 1 : 0) + Number(frozenColumns || 0);
 
-    if (totalFreezeCols <= 0) {
-        return { dispose() { } };
-    }
+    /**
+     * 隐藏占位空行。QuickGrid 分页模式下，最后一页数据不足 ItemsPerPage 时，
+     * 会用「所有单元格均为空」的 <tr> 填充剩余行。这里识别这类行并添加
+     * .cd-grid__row--placeholder 类（样式表据此 display:none）。
+     * 必须精确判断「整行所有 td 都为空」，避免误伤含空单元格的真实数据行。
+     */
+    const hidePlaceholderRows = () => {
+        const tbody = table.tBodies?.[0];
+        if (!tbody) {
+            return;
+        }
+        for (const row of Array.from(tbody.rows)) {
+            const cells = Array.from(row.cells);
+            // 占位行：无任何单元格，或所有单元格都无子节点（无文本/无元素）
+            const isEmptyRow = cells.length === 0 ||
+                cells.every(cell => cell.childNodes.length === 0);
+            if (isEmptyRow) {
+                row.classList.add('cd-grid__row--placeholder');
+            } else {
+                row.classList.remove('cd-grid__row--placeholder');
+            }
+        }
+    };
 
     /**
      * 读取 thead 与 tbody 第一行的所有 th/td，确定每列的冻结标记与宽度。
      * 为避免频繁查询，用 data 属性标记列索引，测量时按索引对齐 thead 与 tbody。
      */
     const measure = () => {
+        // 占位行隐藏：与冻结列无关，任何分页场景都需执行
+        hidePlaceholderRows();
+
+        if (totalFreezeCols <= 0) {
+            return;
+        }
+
         const headerCells = Array.from(table.tHead?.rows[0]?.cells ?? []);
         const bodyRows = Array.from(table.tBodies ?? []).flatMap(b => Array.from(b.rows));
-        const firstBodyCells = bodyRows[0] ? Array.from(bodyRows[0].cells) : [];
 
         if (headerCells.length === 0) {
             return;
