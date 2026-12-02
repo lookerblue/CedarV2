@@ -90,19 +90,14 @@
     z-index: 5;
 }
 
-/* 最右侧冻结列（数据冻结列的最后一列）：加右侧分隔阴影，描出「冻结区 /
-   可滚动区」边界。
-   三层叠加：
+/* 最右侧冻结列（数据冻结列的最后一列）：加右侧分隔线，描出「冻结区 /
+   可滚动区」边界。两层叠加：
    1) 底部 1px 分隔线（inset，与其它单元格一致）
-   2) 右侧 2px 竖线（inset，主边界，颜色最实）
-   3) 向右外扩的投影（外阴影，落在滚动区上方，营造「冻结列浮于内容之上」的
-      立体感）。冻结列 z-index:2 高于右侧 static 普通列，外阴影不会被遮挡；
-      加大不透明度与扩散范围以确保肉眼清晰可见。 */
+   2) 右侧 2px 竖线（inset，主边界，颜色最实） */
 .cd-grid__body ::deep table > thead > tr > th.cd-grid__col-freeze--last,
 .cd-grid__body ::deep table > tbody > tr > td.cd-grid__col-freeze--last {
     box-shadow: inset -1px -1px 0 0 var(--bs-border-color, #dee2e6),
-                inset -2px 0 0 0 var(--cd-grid-freeze-divider, #b8c4d4),
-                6px 0 12px -2px rgba(0, 0, 0, 0.28);
+                inset -2px 0 0 0 var(--cd-grid-freeze-divider, #b8c4d4);
 }
 
 /* ---------- 选择列：固定窄宽、内容水平居中（垂直方向随单元格默认布局） ---------- */
@@ -135,6 +130,10 @@
 .cd-grid__body ::deep .cd-grid__row-select {
     margin: 0;
     cursor: pointer;
+    /* 尺寸由 --cd-grid-checkbox-size 控制（默认 1.15rem），
+       直接覆盖 Bootstrap .form-check-input 的 1em 宽高 */
+    width: var(--cd-grid-checkbox-size, 1.15rem);
+    height: var(--cd-grid-checkbox-size, 1.15rem);
 }
 
 /* 表体选择列的 td 也用 flex 让 checkbox 严格居中（避免 inline 基线的细微偏移） */

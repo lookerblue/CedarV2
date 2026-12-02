@@ -21,8 +21,9 @@
     --cd-font-size-nav-sub: 0.9rem;        /* 12.75px → 12.6px */
     --cd-font-size-sidebar-footer: 0.85rem;/* 12px → 11.9px */
     --cd-font-size-table: 1rem;            /* 13.875px → 14px，供内容区表格使用 */
-    --cd-grid-freeze-bg: #f4f7fb;        /* 冻结列背景色（浅蓝灰，与普通列白色区分） */
+    --cd-grid-freeze-bg: #fff;        /* 冻结列背景色 */
     --cd-grid-freeze-divider: #b8c4d4;   /* 冻结列分隔线颜色 */
+    --cd-grid-checkbox-size: 1.15rem;    /* 选择列 checkbox 尺寸 */
 }
 
 /* ---------- 页面骨架：左右分栏 ---------- */

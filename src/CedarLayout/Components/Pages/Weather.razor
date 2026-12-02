@@ -35,6 +35,11 @@ else
                 @bind-SelectedItems="SelectedItems"
                 FrozenColumns="1"
                 CssClass="flex-grow-1">
+        <TemplateColumn Title="操作" Align="Align.Center">
+            <button class="btn btn-outline-secondary btn-sm" style="padding: 1px 8px;">
+                <i class="bi-pencil"></i>
+            </button>
+        </TemplateColumn>
         <PropertyColumn Property="@(f => f.Summary)" Title="Summary" Sortable="true" />
         <PropertyColumn Property="@(f => f.Date)" Title="Date" Format="yyyy-MM-dd" Sortable="true" />
         <PropertyColumn Property="@(f => f.TemperatureC)" Title="Temp. (C)" Sortable="true" />
@@ -60,7 +65,7 @@ else
     /// CdDataGrid 的分页状态。实例必须保持稳定（readonly 字段），
     /// 若每次渲染都新建实例，翻页触发重渲染后分页会立即被重置回第一页。
     /// </summary>
-    private readonly PaginationState _pagination = new() { ItemsPerPage = 40 };
+    private readonly PaginationState _pagination = new() { ItemsPerPage = 500 };
 
     /// <summary>
     /// 缓存的查询源。不能直接写成 Items="forecasts.AsQueryable()"：
@@ -88,7 +93,7 @@ else
 
         var startDate = DateOnly.FromDateTime(DateTime.Now);
         var summaries = new[] { "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching" };
-        forecasts = Enumerable.Range(1, 90).Select(index => new WeatherForecast
+        forecasts = Enumerable.Range(1, 1200).Select(index => new WeatherForecast
         {
             Date = startDate.AddDays(index),
             TemperatureC = Random.Shared.Next(-20, 55),
