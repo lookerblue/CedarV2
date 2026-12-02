@@ -23,7 +23,7 @@
                 class="form-select form-select-sm cd-paginator__select"
                 value="@State.ItemsPerPage"
                 @onchange="OnPageSizeChanged">
-            @foreach (var size in PageSizeOptions)
+            @foreach (var size in EffectivePageSizeOptions)
             {
                 <option value="@size">@size</option>
             }
@@ -116,6 +116,29 @@
 
     /// <summary>每页数量可选项。默认 20/50/100/500。</summary>
     [Parameter] public IReadOnlyList<int> PageSizeOptions { get; set; } = new[] { 20, 50, 100, 500 };
+
+    /// <summary>
+    /// 实际用于渲染下拉选项的列表：在 <see cref="PageSizeOptions"/> 基础上，
+    /// 若当前 <see cref="State"/> 的每页数量不在选项列表中，则自动补入（保持升序），
+    /// 避免 <c>select</c> 因找不到匹配项而显示为「未选中」的空白状态。
+    /// </summary>
+    private IReadOnlyList<int> EffectivePageSizeOptions
+    {
+        get
+        {
+            var options = PageSizeOptions;
+            var current = State.ItemsPerPage;
+
+            // 当前值已在列表中：直接返回原列表，不做额外分配。
+            if (options.Any(o => o == current))
+            {
+                return options;
+            }
+
+            // 当前值不在列表中：补入并升序排列，保证下拉框有匹配项可选中。
+            return options.Concat(new[] { current }).OrderBy(o => o).ToArray();
+        }
+    }
 
     /// <summary>是否显示「共 N 页 / 共 M 条」汇总文字。默认 true。</summary>
     [Parameter] public bool ShowSummary { get; set; } = true;
