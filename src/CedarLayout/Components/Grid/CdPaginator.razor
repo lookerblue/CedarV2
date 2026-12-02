@@ -1,0 +1,263 @@
+@namespace CedarLayout.Components.Grid
+@using Microsoft.AspNetCore.Components.QuickGrid
+@implements IDisposable
+
+@* ----------------------------------------------------------------------------
+   CdPaginator —— 自定义分页组件，与 CdDataGrid 配合使用。
+
+   与 QuickGrid 内置 Paginator 的差异：
+   - 数字页码（窗口化，过多时折叠为省略号）
+   - 首页 / 上一页 / 下一页 / 末页四个跳转按钮
+   - 每页数量选择框
+   - 使用 Bootstrap Icons 图标
+
+   通过共享同一个 PaginationState 实例与 CdDataGrid 协同：任一方变更分页
+   （页码或每页数量），另一方通过 StateChanged 事件自动重渲染。
+   ---------------------------------------------------------------------------- *@
+
+<nav class="cd-paginator" aria-label="分页导航">
+    @* 每页数量选择框 *@
+    <div class="cd-paginator__pagesize">
+        <label class="cd-paginator__label" for="@_pageSizeId">每页</label>
+        <select id="@_pageSizeId"
+                class="form-select form-select-sm cd-paginator__select"
+                value="@State.ItemsPerPage"
+                @onchange="OnPageSizeChanged">
+            @foreach (var size in PageSizeOptions)
+            {
+                <option value="@size">@size</option>
+            }
+        </select>
+    </div>
+
+    @* 数字页码导航 *@
+    <ul class="cd-paginator__pages pagination pagination-sm mb-0">
+        @* 首页（可选） *@
+        @if (ShowFirstLastButtons)
+        {
+            <li class="page-item @(IsFirstPage ? "disabled" : null)">
+                <button type="button" class="page-link" disabled="@IsFirstPage"
+                        aria-label="首页" @onclick="() => GoToPageAsync(0)">
+                    <i class="bi-chevron-double-left"></i>
+                </button>
+            </li>
+        }
+
+        @* 上一页 *@
+        <li class="page-item @(IsFirstPage ? "disabled" : null)">
+            <button type="button" class="page-link" disabled="@IsFirstPage"
+                    aria-label="上一页" @onclick="() => GoToPageAsync(CurrentPageIndex - 1)">
+                <i class="bi-chevron-left"></i>
+            </button>
+        </li>
+
+        @* 数字页码（窗口化） *@
+        @foreach (var page in PageWindow)
+        {
+            if (page.IsEllipsis)
+            {
+                <li class="page-item">
+                    <button type="button" class="page-link cd-paginator__ellipsis"
+                            aria-label="跳转到相邻页码"
+                            @onclick="() => GoToPageAsync(page.TargetIndex)">
+                        …
+                    </button>
+                </li>
+            }
+            else
+            {
+                <li class="page-item @(page.Index == CurrentPageIndex ? "active" : null)">
+                    <button type="button" class="page-link"
+                            disabled="@(page.Index == CurrentPageIndex)"
+                            aria-current="@(page.Index == CurrentPageIndex ? "page" : null)"
+                            @onclick="() => GoToPageAsync(page.Index)">
+                        @(page.Index + 1)
+                    </button>
+                </li>
+            }
+        }
+
+        @* 下一页 *@
+        <li class="page-item @(IsLastPage ? "disabled" : null)">
+            <button type="button" class="page-link" disabled="@IsLastPage"
+                    aria-label="下一页" @onclick="() => GoToPageAsync(CurrentPageIndex + 1)">
+                <i class="bi-chevron-right"></i>
+            </button>
+        </li>
+
+        @* 末页（可选） *@
+        @if (ShowFirstLastButtons)
+        {
+            <li class="page-item @(IsLastPage ? "disabled" : null)">
+                <button type="button" class="page-link" disabled="@IsLastPage"
+                        aria-label="末页" @onclick="() => GoToPageAsync(TotalPages - 1)">
+                    <i class="bi-chevron-double-right"></i>
+                </button>
+            </li>
+        }
+    </ul>
+
+    @* 汇总信息 *@
+    @if (ShowSummary)
+    {
+        <span class="cd-paginator__summary">
+            共 @TotalPages 页
+            @if (TotalItemCount is not null)
+            {
+                <text> / @TotalItemCount 条</text>
+            }
+        </span>
+    }
+</nav>
+
+@code {
+    /// <summary>分页状态。与 CdDataGrid 共享同一实例。</summary>
+    [Parameter, EditorRequired] public PaginationState State { get; set; } = default!;
+
+    /// <summary>每页数量可选项。默认 20/50/100/500。</summary>
+    [Parameter] public IReadOnlyList<int> PageSizeOptions { get; set; } = new[] { 20, 50, 100, 500 };
+
+    /// <summary>是否显示「共 N 页 / 共 M 条」汇总文字。默认 true。</summary>
+    [Parameter] public bool ShowSummary { get; set; } = true;
+
+    /// <summary>是否显示首页与末页两个跳转按钮。默认 false（不显示）。</summary>
+    [Parameter] public bool ShowFirstLastButtons { get; set; }
+
+    /// <summary>最多显示的数字页码数（不含省略号占位）。超过此数量时折叠为省略号。默认 7。</summary>
+    [Parameter] public int MaxVisiblePages { get; set; } = 7;
+
+    /// <summary>每页数量选择框的唯一 id，避免同页多个分页器冲突。</summary>
+    private readonly string _pageSizeId = $"cd-pagesize-{Guid.NewGuid():N}";
+
+    /// <summary>总条数（Items 模式下由 QuickGrid 自动填充；服务端分页可能为 null）。</summary>
+    private int? TotalItemCount => State.TotalItemCount;
+
+    /// <summary>总页数。优先用 State.LastPageIndex（总数未知时为 null）推导。</summary>
+    private int TotalPages
+    {
+        get
+        {
+            // LastPageIndex 为 null 表示总数未知（服务端分页未返回总数），
+            // 此时退化为「当前页 + 1」，保证至少有当前页可显示。
+            if (State.LastPageIndex is int last && last >= 0)
+            {
+                return last + 1;
+            }
+            return Math.Max(1, CurrentPageIndex + 1);
+        }
+    }
+
+    private int CurrentPageIndex => State.CurrentPageIndex;
+
+    private bool IsFirstPage => CurrentPageIndex <= 0;
+
+    private bool IsLastPage => TotalPages <= 0 || CurrentPageIndex >= TotalPages - 1;
+
+    /// <summary>
+    /// 页码窗口条目。数字页用 Index 表示（0 基）；省略号用 IsEllipsis 标记，
+    /// 其 TargetIndex 表示点击省略号后要跳转到的目标页（整屏翻页语义）。
+    /// </summary>
+    private sealed record PageEntry(int Index, bool IsEllipsis, int TargetIndex = 0);
+
+    /// <summary>
+    /// 计算要显示的数字页码序列。
+    /// 规则：总页数不超过 MaxVisiblePages 时全部显示；超过时显示
+    /// MaxVisiblePages 个位置，用省略号折叠中间页，并保证首尾页与当前页始终可见。
+    /// </summary>
+    private IReadOnlyList<PageEntry> PageWindow
+    {
+        get
+        {
+            var total = TotalPages;
+            if (total <= 0)
+            {
+                return Array.Empty<PageEntry>();
+            }
+
+            // 总页数不超过上限：直接全部显示，无省略号
+            if (total <= MaxVisiblePages)
+            {
+                var all = new PageEntry[total];
+                for (var i = 0; i < total; i++)
+                {
+                    all[i] = new PageEntry(i, false);
+                }
+                return all;
+            }
+
+            // 超过上限：按「首尾各 1 + 当前页附近」分配固定数量的槽位，
+            // 剩余位置用省略号折叠。始终保留首页、末页、当前页。
+            var entries = new List<PageEntry>();
+            var lastIndex = total - 1;
+
+            // 可分配给「当前页附近」的槽位数 = 总槽位 - 首尾 2 个
+            var middleSlots = Math.Max(1, MaxVisiblePages - 2);
+            // 当前页左侧与右侧各保留的页码数（尽量让当前页居中）
+            var radius = (middleSlots - 1) / 2;
+
+            var left = Math.Max(1, CurrentPageIndex - radius);
+            var right = Math.Min(lastIndex - 1, CurrentPageIndex + radius);
+
+            // 若当前页靠近首/尾，向另一侧扩展以保证数量
+            while (right - left + 1 < middleSlots && right < lastIndex - 1)
+            {
+                right++;
+            }
+            while (right - left + 1 < middleSlots && left > 1)
+            {
+                left--;
+            }
+
+            for (var i = 0; i <= lastIndex; i++)
+            {
+                var show = i == 0 || i == lastIndex || (i >= left && i <= right);
+                if (!show)
+                {
+                    // 只在「上一个被跳过」的位置补一个省略号，避免连续省略号。
+                    // 省略号位于左侧（i < left）：点击跳到中间窗口的起始页左侧一页（窗口左移）；
+                    // 省略号位于右侧（i > right）：点击跳到中间窗口的结束页右侧一页（窗口右移）。
+                    if (entries.Count == 0 || !entries[^1].IsEllipsis)
+                    {
+                        var target = i < left ? left - 1 : right + 1;
+                        entries.Add(new PageEntry(i, true, target));
+                    }
+                    continue;
+                }
+                entries.Add(new PageEntry(i, false));
+            }
+            return entries;
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        State.TotalItemCountChanged += OnTotalItemCountChanged;
+    }
+
+    private void OnTotalItemCountChanged(object? sender, int? totalItemCount) => StateHasChanged();
+
+    private async Task GoToPageAsync(int index)
+    {
+        await State.SetCurrentPageIndexAsync(index);
+        StateHasChanged();
+    }
+
+    private void OnPageSizeChanged(ChangeEventArgs e)
+    {
+        if (e.Value is not null && int.TryParse(e.Value.ToString(), out var size) && size > 0 && size != State.ItemsPerPage)
+        {
+            State.ItemsPerPage = size;
+
+            // 切换每页数量后统一回到第一页。
+            // SetCurrentPageIndexAsync 会通知关联的 QuickGrid 重新取数，
+            // 因此这里既实现了「回到第一页」，也顺带让 DataGrid 数据随之刷新。
+            _ = State.SetCurrentPageIndexAsync(0);
+            StateHasChanged();
+        }
+    }
+
+    public void Dispose()
+    {
+        State.TotalItemCountChanged -= OnTotalItemCountChanged;
+    }
+}

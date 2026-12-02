@@ -1,0 +1,138 @@
+﻿@page "/weather2"
+@attribute [StreamRendering]
+@using Microsoft.AspNetCore.Components.QuickGrid
+
+<PageTitle>Weather 2</PageTitle>
+
+<SectionContent SectionName="CdMainHeader">
+    <span class="fw-semibold">双表格测试</span>
+</SectionContent>
+
+<SectionContent SectionName="CdMainFooter">
+    <span class="small text-secondary">
+        @(weatherA is null ? "正在加载数据…" : $"A 共 {weatherA.Length} 条 / B 共 {weatherB!.Length} 条；已选 A {SelectedA.Count} 条 / B {SelectedB.Count} 条")
+    </span>
+</SectionContent>
+
+<p>
+    本页面验证「同一页面放置两个 <code>CdDataGrid</code>」时，各自的分页、排序与全选逻辑是否相互独立、互不干扰。
+    两个表格使用不同数据量（A 1200 条 / B 300 条）、不同每页数量（A 20 / B 10）与独立的分页状态、独立的选择集合。
+</p>
+
+@if (weatherA == null || weatherB == null)
+{
+    <p><em>Loading...</em></p>
+}
+else
+{
+    <div class="d-flex flex-column gap-4 flex-grow-1" style="min-height: 0;">
+
+        @* ------------------------- 表格 A ------------------------- *@
+        <section class="d-flex flex-column" style="flex: 1 1 0; min-height: 0;">
+            <h6 class="mb-2 text-primary">表格 A · 1200 条 · 每页 20 · 冻结 1 列</h6>
+            <CdDataGrid Items="_queryA"
+                        Pagination="_paginationA"
+                        Selectable="true"
+                        @bind-SelectedItems="SelectedA"
+                        FrozenColumns="1"
+                        CssClass="flex-grow-1">
+                <PropertyColumn Property="@(f => f.Summary)" Title="Summary" Sortable="true" />
+                <PropertyColumn Property="@(f => f.Date)" Title="Date" Format="yyyy-MM-dd" Sortable="true" />
+                <PropertyColumn Property="@(f => f.TemperatureC)" Title="Temp. (C)" Sortable="true" />
+                <PropertyColumn Property="@(f => f.Humidity)" Title="Humidity (%)" Sortable="true" />
+                <PropertyColumn Property="@(f => f.WindSpeed)" Title="Wind (km/h)" Sortable="true" />
+                <PropertyColumn Property="@(f => f.Pressure)" Title="Pressure (hPa)" Sortable="true" />
+            </CdDataGrid>
+            <div class="d-flex justify-content-end mt-2">
+                <CdPaginator State="_paginationA" />
+            </div>
+        </section>
+
+        @* ------------------------- 表格 B ------------------------- *@
+        <section class="d-flex flex-column" style="flex: 1 1 0; min-height: 0;">
+            <h6 class="mb-2 text-success">表格 B · 300 条 · 每页 10 · 冻结 2 列</h6>
+            <CdDataGrid Items="_queryB"
+                        Pagination="_paginationB"
+                        Selectable="true"
+                        @bind-SelectedItems="SelectedB"
+                        FrozenColumns="2"
+                        CssClass="flex-grow-1">
+                <PropertyColumn Property="@(f => f.OrderId)" Title="Order" Sortable="true" />
+                <PropertyColumn Property="@(f => f.Summary)" Title="Summary" Sortable="true" />
+                <PropertyColumn Property="@(f => f.Date)" Title="Date" Format="yyyy-MM-dd" Sortable="true" />
+                <PropertyColumn Property="@(f => f.TemperatureC)" Title="Temp. (C)" Sortable="true" />
+                <PropertyColumn Property="@(f => f.Pressure)" Title="Pressure (hPa)" Sortable="true" />
+            </CdDataGrid>
+            <div class="d-flex justify-content-end mt-2">
+                <CdPaginator State="_paginationB" ShowFirstLastButtons="true" />
+            </div>
+        </section>
+
+    </div>
+}
+
+@code {
+    private WeatherRecordA[]? weatherA;
+    private WeatherRecordB[]? weatherB;
+
+    private IQueryable<WeatherRecordA>? _queryA;
+    private IQueryable<WeatherRecordB>? _queryB;
+
+    /// <summary>表格 A 的独立分页状态。</summary>
+    private readonly PaginationState _paginationA = new() { ItemsPerPage = 20 };
+
+    /// <summary>表格 B 的独立分页状态。</summary>
+    private readonly PaginationState _paginationB = new() { ItemsPerPage = 10 };
+
+    private ICollection<WeatherRecordA> SelectedA { get; set; } = new HashSet<WeatherRecordA>();
+    private ICollection<WeatherRecordB> SelectedB { get; set; } = new HashSet<WeatherRecordB>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Task.Delay(100);
+
+        var startDate = DateOnly.FromDateTime(DateTime.Now);
+        var summaries = new[] { "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching" };
+
+        weatherA = Enumerable.Range(1, 1200).Select(i => new WeatherRecordA
+        {
+            Date = startDate.AddDays(i),
+            TemperatureC = Random.Shared.Next(-20, 55),
+            Summary = summaries[Random.Shared.Next(summaries.Length)],
+            Humidity = Random.Shared.Next(20, 100),
+            WindSpeed = Random.Shared.Next(0, 60),
+            Pressure = Random.Shared.Next(980, 1040),
+        }).ToArray();
+
+        weatherB = Enumerable.Range(1, 300).Select(i => new WeatherRecordB
+        {
+            OrderId = i,
+            Date = startDate.AddDays(i),
+            TemperatureC = Random.Shared.Next(-20, 55),
+            Summary = summaries[Random.Shared.Next(summaries.Length)],
+            Pressure = Random.Shared.Next(980, 1040),
+        }).ToArray();
+
+        _queryA = weatherA.AsQueryable();
+        _queryB = weatherB.AsQueryable();
+    }
+
+    private class WeatherRecordA
+    {
+        public DateOnly Date { get; set; }
+        public int TemperatureC { get; set; }
+        public string? Summary { get; set; }
+        public int Humidity { get; set; }
+        public int WindSpeed { get; set; }
+        public int Pressure { get; set; }
+    }
+
+    private class WeatherRecordB
+    {
+        public int OrderId { get; set; }
+        public DateOnly Date { get; set; }
+        public int TemperatureC { get; set; }
+        public string? Summary { get; set; }
+        public int Pressure { get; set; }
+    }
+}

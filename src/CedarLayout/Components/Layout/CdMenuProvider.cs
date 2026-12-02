@@ -19,6 +19,8 @@ public static class CdMenuProvider
 
         CdMenuItem.Leaf("天气", "weather", "bi bi-cloud-sun"),
 
+        CdMenuItem.Leaf("双表格测试", "weather2", "bi bi-table"),
+
         CdMenuItem.Group(
             "示例数据",
             "bi bi-collection",

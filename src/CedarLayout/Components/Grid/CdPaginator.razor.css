@@ -1,0 +1,68 @@
+/* ============================================================================
+   CdPaginator —— 分页组件样式
+   ----------------------------------------------------------------------------
+   命名以 cd-paginator 开头，与全局 cd-* 体系一致。
+   基于 Bootstrap pagination / form-select，仅做布局与尺寸微调。
+   ============================================================================ */
+
+.cd-paginator {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+/* ---------- 每页数量选择 ---------- */
+.cd-paginator__pagesize {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.cd-paginator__label {
+    margin: 0;
+    font-size: var(--cd-font-size-table, 1rem);
+    color: var(--bs-secondary-color, #6c757d);
+    white-space: nowrap;
+}
+
+.cd-paginator__select {
+    width: auto;
+    min-width: 4.5rem;
+}
+
+/* ---------- 页码按钮 ---------- */
+.cd-paginator__pages {
+    margin: 0;
+}
+
+/* 数字页码按钮：固定最小宽度，避免位数不同时宽度抖动 */
+.cd-paginator__pages .page-link {
+    min-width: 2rem;
+    text-align: center;
+    user-select: none;
+}
+
+/* 图标按钮尺寸，与 pagination-sm 协调 */
+.cd-paginator__pages .page-link i {
+    font-size: 0.9em;
+}
+
+/* 省略号按钮：可点击，hover 时高亮提示可翻页 */
+.cd-paginator__pages .page-link.cd-paginator__ellipsis {
+    cursor: pointer;
+    color: var(--bs-pagination-color, #0d6efd);
+}
+
+.cd-paginator__pages .page-link.cd-paginator__ellipsis:hover {
+    color: var(--bs-pagination-hover-color, #0a58ca);
+    background-color: var(--bs-pagination-hover-bg, #e9ecef);
+    border-color: var(--bs-pagination-hover-border-color, #dee2e6);
+}
+
+/* ---------- 汇总信息 ---------- */
+.cd-paginator__summary {
+    font-size: var(--cd-font-size-table, 1rem);
+    color: var(--bs-secondary-color, #6c757d);
+    white-space: nowrap;
+}

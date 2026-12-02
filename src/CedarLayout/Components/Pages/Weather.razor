@@ -14,9 +14,9 @@
     </span>
     @if (_forecastsQuery is not null)
     {
-        @* Paginator 与 CdDataGrid 共享同一个 PaginationState 实例，因此放在 footer 中也能控制正文区的表格分页 *@
-        <div class="cd-paginator ms-auto">
-            <Paginator State="_pagination" />
+        @* CdPaginator 与 CdDataGrid 共享同一个 PaginationState 实例，因此放在 footer 中也能控制正文区的表格分页 *@
+        <div class="ms-auto">
+            <CdPaginator State="_pagination"/>
         </div>
     }
 </SectionContent>
@@ -65,7 +65,7 @@ else
     /// CdDataGrid 的分页状态。实例必须保持稳定（readonly 字段），
     /// 若每次渲染都新建实例，翻页触发重渲染后分页会立即被重置回第一页。
     /// </summary>
-    private readonly PaginationState _pagination = new() { ItemsPerPage = 500 };
+    private readonly PaginationState _pagination = new() { ItemsPerPage = 50 };
 
     /// <summary>
     /// 缓存的查询源。不能直接写成 Items="forecasts.AsQueryable()"：

@@ -54,6 +54,22 @@
     /// <summary>冻结列测量句柄，组件销毁时释放。</summary>
     private IJSObjectReference? _freezeHandle;
 
+    /// <summary>供 JS 回调的 .NET 对象引用，用于感知翻页/排序等数据视图变更。</summary>
+    private DotNetObjectReference<CdDataGrid<TGridItem>>? _selfRef;
+
+    /// <summary>
+    /// 当前页实际渲染的数据项集合（由 QuickGrid 渲染 tbody 时逐行收集）。
+    /// 排序/分页由 QuickGrid 内部处理、不回写 Items，因此不能用 Items.Skip/Take
+    /// 推导「当前页」——必须以渲染行为准，全选/全选态判断均基于此集合。
+    /// </summary>
+    private readonly List<TGridItem> _currentPageItems = new();
+
+    /// <summary>缓存的全选 checkbox 勾选态（由渲染完成后计算，供下次渲染绑定）。</summary>
+    private bool _selectAllChecked;
+
+    /// <summary>缓存的全选 checkbox 半选态。</summary>
+    private bool _selectAllIndeterminate;
+
     // ------------------------------------------------------------------------
     // 对外参数
     // ------------------------------------------------------------------------
@@ -138,11 +154,15 @@
     /// <summary>选择列表头内容：全选 checkbox（含半选态）。</summary>
     private RenderFragment RenderSelectAllHeader => builder =>
     {
+        // thead 恒先于 tbody 渲染：在此清空上一轮收集的当前页集合，
+        // 随后 tbody 逐行渲染时重新收集本轮（含排序/分页后）的数据项。
+        _currentPageItems.Clear();
+
         builder.OpenElement(0, "input");
         builder.AddAttribute(1, "type", "checkbox");
         builder.AddAttribute(2, "class", "form-check-input cd-grid__select-all");
         builder.AddAttribute(3, "aria-label", "全选当前页");
-        builder.AddAttribute(4, "checked", IsAllSelected);
+        builder.AddAttribute(4, "checked", _selectAllChecked);
         builder.AddAttribute(5, "onchange", EventCallback.Factory.Create<ChangeEventArgs>(this, OnSelectAllChanged));
         // indeterminate 是 DOM 属性而非 HTML attribute，Blazor 的 AddAttribute
         // 无法可靠设置，故捕获元素引用后在渲染完成后通过 JS 写入。
@@ -156,6 +176,9 @@
     /// <summary>选择列单元格内容：行 checkbox。</summary>
     private RenderFragment RenderRowCheckbox(TGridItem item) => builder =>
     {
+        // 收集当前页实际渲染的数据项，供全选/全选态判断使用。
+        _currentPageItems.Add(item);
+
         builder.OpenElement(0, "input");
         builder.AddAttribute(1, "type", "checkbox");
         builder.AddAttribute(2, "class", "form-check-input cd-grid__row-select");
@@ -171,39 +194,30 @@
 
     private bool IsSelected(TGridItem item) => SelectedItems.Contains(item);
 
-    /// <summary>当前页是否全选（全选 → checked）。</summary>
-    private bool IsAllSelected
+    /// <summary>
+    /// 计算全选 checkbox 的勾选态与半选态。
+    /// 基于 _currentPageItems（QuickGrid 渲染 tbody 时收集的当前页实际数据项），
+    /// 保证与排序/分页后屏幕显示的行一致。
+    /// </summary>
+    private (bool Checked, bool Indeterminate) ComputeSelectAllState()
     {
-        get
+        var any = false;
+        var all = true;
+        var count = 0;
+        foreach (var item in _currentPageItems)
         {
-            var items = GetCurrentPageItems();
-            var count = 0;
-            foreach (var item in items)
-            {
-                count++;
-                if (!IsSelected(item)) return false;
-            }
-            return count > 0;
+            count++;
+            var selected = IsSelected(item);
+            if (selected) any = true;
+            if (!selected) all = false;
         }
-    }
 
-    /// <summary>当前页部分选中（半选态）。</summary>
-    private bool IsIndeterminate
-    {
-        get
+        if (count == 0)
         {
-            var any = false;
-            var all = true;
-            var count = 0;
-            foreach (var item in GetCurrentPageItems())
-            {
-                count++;
-                var selected = IsSelected(item);
-                if (selected) any = true;
-                if (!selected) all = false;
-            }
-            return count > 0 && any && !all;
+            return (false, false);
         }
+        // 全选：所有行都选中；半选：部分选中。
+        return (all, any && !all);
     }
 
     private void OnSelectAllChanged(ChangeEventArgs e)
@@ -232,10 +246,10 @@
         }
     }
 
-    /// <summary>切换当前页全选状态。仅作用于当前页数据。</summary>
+    /// <summary>切换当前页全选状态。仅作用于当前页实际渲染的数据。</summary>
     private async void ToggleSelectAllOnPage(bool select)
     {
-        foreach (var item in GetCurrentPageItems())
+        foreach (var item in _currentPageItems)
         {
             SetSelected(item, select);
         }
@@ -244,25 +258,34 @@
     }
 
     /// <summary>
-    /// 获取当前页数据项。
-    /// 分页场景下 QuickGrid 只渲染当前页，通过 Items + Pagination 计算范围。
-    /// ItemsProvider 场景无法在服务端枚举全部项，此时全选仅作用于当前页
-    /// 实际渲染的行（GetCurrentPageItems 无法精确获取时退化为空，全选无效，
-    /// 调用方应优先使用 Items 模式以支持全选）。
+    /// 获取当前页数据项。返回 QuickGrid 渲染 tbody 时收集的实际数据项，
+    /// 与排序/分页后屏幕显示的行严格一致（排序是 QuickGrid 内部行为、不回写
+    /// Items，故不能用 Items.Skip/Take 推导）。
     /// </summary>
-    private IEnumerable<TGridItem> GetCurrentPageItems()
+    private IEnumerable<TGridItem> GetCurrentPageItems() => _currentPageItems;
+
+    /// <summary>
+    /// 清空当前所有选择状态，并通知绑定方。
+    /// 供翻页、排序等数据视图变更场景调用。
+    /// </summary>
+    private async Task ClearSelectionAsync()
     {
-        if (Items is not null)
+        if (SelectedItems.Count == 0)
         {
-            if (Pagination is not null)
-            {
-                return Items.Skip(Pagination.CurrentPageIndex * Pagination.ItemsPerPage)
-                            .Take(Pagination.ItemsPerPage);
-            }
-            return Items;
+            return;
         }
-        return Enumerable.Empty<TGridItem>();
+
+        SelectedItems.Clear();
+        await NotifySelectionChanged();
+        StateHasChanged();
     }
+
+    /// <summary>
+    /// JS 回调：数据视图发生变更（翻页 / 排序 / 数据源刷新）时，清除所有选择。
+    /// 由 CdDataGrid.razor.js 的 MutationObserver 在检测到行结构变化后调用。
+    /// </summary>
+    [JSInvokable]
+    public Task OnDataViewChangedAsync() => ClearSelectionAsync();
 
     // ------------------------------------------------------------------------
     // 通知
@@ -288,17 +311,29 @@
             {
                 _jsModule = await JSRuntime.InvokeAsync<IJSObjectReference>(
                     "import", "./Components/Grid/CdDataGrid.razor.js");
+
+                // 仅在选择列启用时，才需要监听数据视图变更（翻页/排序）以清除选择。
+                // 传入 .NET 对象引用，JS 侧检测到变更后回调 OnDataViewChangedAsync。
+                var dotNetRef = Selectable
+                    ? (_selfRef = DotNetObjectReference.Create(this))
+                    : null;
+
                 _freezeHandle = await _jsModule.InvokeAsync<IJSObjectReference>(
-                    "attachFreeze", _bodyElement, FrozenColumns);
+                    "attachFreeze", _bodyElement, FrozenColumns, dotNetRef);
             }
         }
 
-        // 每次渲染后同步全选 checkbox 的 indeterminate 半选态
-        // （indeterminate 是 DOM 属性，需经 JS 写入）
+        // 每次渲染后同步全选 checkbox 的勾选态与半选态。
+        // 此刻 tbody 已渲染完成，_currentPageItems 已收集到本轮（含排序/分页后）
+        // 的实际数据项，据此计算全选态。checked 与 indeterminate 均为 DOM 属性，
+        // 经 JS 统一写入，避免 thead 先于 tbody 渲染导致的求值时序问题。
         if (Selectable && _jsModule is not null)
         {
+            var state = ComputeSelectAllState();
+            _selectAllChecked = state.Checked;
+            _selectAllIndeterminate = state.Indeterminate;
             await _jsModule.InvokeVoidAsync(
-                "setSelectAllIndeterminate", _selectAllRef, IsIndeterminate);
+                "setSelectAllState", _selectAllRef, state.Checked, state.Indeterminate);
         }
     }
 
@@ -314,6 +349,8 @@
         {
             try { await _jsModule.DisposeAsync(); } catch { }
         }
+        _selfRef?.Dispose();
+        _selfRef = null;
     }
 
     [Inject] private IJSRuntime JSRuntime { get; set; } = default!;

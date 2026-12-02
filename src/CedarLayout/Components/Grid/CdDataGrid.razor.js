@@ -15,9 +15,12 @@
  *
  * @param {HTMLElement} bodyElement 滚动容器（.cd-grid__body）。
  * @param {number} frozenColumns 需要冻结的数据列数（不含选择列）。
+ * @param {object} [dotNetRef] 可选：DotNetObjectReference，当检测到数据视图
+ *   变更（翻页 / 排序 / 数据源刷新）时调用其 OnDataViewChangedAsync 方法，
+ *   用于让组件清除选择状态。
  * @returns {{ dispose: () => void }}
  */
-export function attachFreeze(bodyElement, frozenColumns) {
+export function attachFreeze(bodyElement, frozenColumns, dotNetRef) {
     const table = bodyElement?.querySelector('table.quickgrid, table');
 
     if (!table) {
@@ -142,11 +145,49 @@ export function attachFreeze(bodyElement, frozenColumns) {
     // ResizeObserver 无法捕获这类「行替换」——表头与容器尺寸都不变，因此必须
     // 用 MutationObserver 监听表结构变化。直接观察 table 本身（含子树），
     // 无论 QuickGrid 是替换整个 tbody 还是仅更新内部 tr，都能被捕获。
+    //
+    // 同时监听 characterData：当翻页前后每页行数相同（都是满页）时，Blazor 的
+    // diff 可能复用 tr 元素、仅更新 td 内文本节点而不增删节点，此时 childList
+    // 不会触发。characterData 能捕获这种「单元格文本替换」。
     let mutationObserver = null;
     if (typeof MutationObserver !== 'undefined') {
-        mutationObserver = new MutationObserver(() => scheduleMeasure());
-        mutationObserver.observe(table, { childList: true, subtree: true });
+        mutationObserver = new MutationObserver((mutations) => {
+            scheduleMeasure();
+
+            // 通知数据视图变更：仅在确实发生了「行增删」或「单元格文本变化」时触发。
+            // 勾选 checkbox 只改 input.checked 属性（attribute mutation），不会产生
+            // childList / characterData 记录，因此不会误触发清除选择。
+            if (dotNetRef) {
+                const dataViewChanged = mutations.some(m =>
+                    m.type === 'characterData' ||
+                    (m.type === 'childList' &&
+                        (m.addedNodes.length > 0 || m.removedNodes.length > 0)));
+                if (dataViewChanged) {
+                    notifyDataViewChanged();
+                }
+            }
+        });
+        mutationObserver.observe(table, { childList: true, subtree: true, characterData: true });
     }
+
+    /**
+     * 通知 .NET 侧数据视图已变更（翻页/排序），触发组件清除选择状态。
+     * 用 requestAnimationFrame 去抖：一次翻页/排序可能产生多条 mutation 记录，
+     * 合并为一次回调，避免重复通知。
+     */
+    let notifyScheduled = false;
+    const notifyDataViewChanged = () => {
+        if (notifyScheduled) {
+            return;
+        }
+        notifyScheduled = true;
+        requestAnimationFrame(() => {
+            notifyScheduled = false;
+            if (dotNetRef && typeof dotNetRef.invokeMethodAsync === 'function') {
+                dotNetRef.invokeMethodAsync('OnDataViewChangedAsync').catch(() => { });
+            }
+        });
+    };
 
     // 兜底：窗口尺寸变化时重新测量
     const onWindowResize = () => scheduleMeasure();
@@ -168,17 +209,20 @@ export function attachFreeze(bodyElement, frozenColumns) {
 }
 
 /**
- * 设置全选 checkbox 的 indeterminate（半选）状态。
+ * 设置全选 checkbox 的 checked（勾选）与 indeterminate（半选）状态。
  *
  * 为什么需要 JS：indeterminate 是 DOM 属性而非 HTML attribute，
- * Blazor 的 AddAttribute 只能写 HTML attribute，无法设置它，
- * 因此必须通过 JS 直接操作 element.indeterminate。
+ * Blazor 的 AddAttribute 只能写 HTML attribute，无法设置它；
+ * checked 也需要在「渲染完成后」基于当前页实际数据项重新计算（排序/分页
+ * 由 QuickGrid 内部处理、不回写数据源），故统一经 JS 写入 DOM 属性。
  *
  * @param {HTMLInputElement} element 全选 checkbox 元素。
+ * @param {boolean} checked 是否勾选。
  * @param {boolean} indeterminate 是否处于半选态。
  */
-export function setSelectAllIndeterminate(element, indeterminate) {
+export function setSelectAllState(element, checked, indeterminate) {
     if (element) {
+        element.checked = !!checked;
         element.indeterminate = !!indeterminate;
     }
 }
